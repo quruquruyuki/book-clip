@@ -20,39 +20,62 @@
   button.primary { background:var(--fg); color:#fff; border-color:var(--fg); }
   button:disabled { opacity:.4; }
   .icon { border:none; font-size:20px; padding:6px 8px; }
-  main { padding:16px; padding-bottom:calc(env(safe-area-inset-bottom) + 40px); max-width:640px; margin:0 auto; }
+  main { padding:16px; padding-bottom:calc(env(safe-area-inset-bottom) + 110px); max-width:640px; margin:0 auto; }
   .hidden { display:none !important; }
   .book { display:flex; align-items:center; gap:10px; width:100%; text-align:left; padding:12px 14px; background:var(--soft); border:none; border-radius:10px; }
   .book b { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .book small { color:var(--sub); }
-  .step { margin-top:22px; }
-  .step h2 { font-size:13px; color:var(--sub); font-weight:600; margin:0 0 8px; letter-spacing:.02em; }
-  .recwrap { display:flex; align-items:center; gap:14px; }
+  .hint { color:var(--sub); font-size:13px; line-height:1.6; }
+
+  /* 聞き取り */
+  .listen { margin-top:18px; padding:16px; border:1px solid var(--line); border-radius:14px; }
+  .listen.on { border-color:var(--red); }
+  .lrow { display:flex; align-items:center; gap:14px; }
   .recbtn { width:72px; height:72px; flex:none; border-radius:50%; border:4px solid var(--line); background:#fff; display:inline-flex; align-items:center; justify-content:center; padding:0; }
   .recbtn span { width:42px; height:42px; border-radius:50%; background:var(--red); transition:.2s; }
-  .recbtn.mic span { background:var(--blue); }
   .recbtn.on span { width:26px; height:26px; border-radius:6px; }
-  .recinfo { flex:1; min-width:0; }
+  .linfo { flex:1; min-width:0; }
   .timer { font-size:24px; font-variant-numeric:tabular-nums; }
-  .hint { color:var(--sub); font-size:13px; line-height:1.6; }
-  .meter { height:6px; background:var(--line); border-radius:3px; overflow:hidden; margin-top:6px; }
-  .meter i { display:block; height:100%; width:0; background:var(--green); transition:width .08s; }
+  .state { font-size:14px; margin-top:2px; }
+  .state.voice { color:var(--red); } .state.gap { color:var(--sub); }
+  .meter { height:6px; background:var(--line); border-radius:3px; overflow:hidden; margin-top:8px; position:relative; }
+  .meter i { display:block; height:100%; width:0; background:var(--green); transition:width .06s; }
+  .meter b { position:absolute; top:-2px; bottom:-2px; width:2px; background:var(--fg); opacity:.5; }
+  .cutbtn { width:100%; margin-top:12px; padding:12px; font-size:16px; }
+
+  /* クリップ */
+  .clips { margin-top:18px; }
+  .clip { border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:12px; }
+  .chead { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--sub); }
+  .chead b { color:var(--fg); font-size:14px; }
+  .chead .sp { flex:1; }
+  .chead button { border:none; padding:4px 6px; font-size:15px; }
+  .sents { margin-top:8px; line-height:1.85; font-size:15px; }
+  .sents span { border-radius:4px; padding:1px 1px; cursor:pointer; }
+  .sents span.off { color:#c4c3bf; text-decoration:line-through; }
+  .ctools { display:flex; gap:14px; flex-wrap:wrap; margin-top:6px; font-size:13px; align-items:center; }
+  .ctools button { border:none; padding:0; color:var(--blue); font-size:13px; }
   textarea, input, select { width:100%; font:inherit; border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:#fff; color:inherit; }
-  textarea { min-height:120px; line-height:1.7; resize:vertical; margin-top:10px; }
-  textarea.pts { min-height:80px; }
-  .busy { color:var(--sub); font-size:14px; margin-top:10px; display:flex; align-items:center; gap:8px; }
-  .spin { width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--fg); border-radius:50%; animation:sp 1s linear infinite; }
+  textarea { min-height:100px; line-height:1.7; resize:vertical; margin-top:8px; }
+  .pts { margin-top:10px; padding-top:10px; border-top:1px dashed var(--line); }
+  .prow { display:flex; align-items:center; gap:8px; }
+  .micbtn { display:inline-flex; align-items:center; gap:6px; border-radius:20px; padding:6px 12px; font-size:14px; }
+  .micbtn.on { background:var(--blue); color:#fff; border-color:var(--blue); }
+  .pts textarea { min-height:60px; font-size:14px; }
+  .busy { color:var(--sub); font-size:14px; margin-top:8px; display:flex; align-items:center; gap:8px; }
+  .spin { width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--fg); border-radius:50%; animation:sp 1s linear infinite; flex:none; }
   @keyframes sp { to { transform:rotate(360deg); } }
-  .links { display:flex; gap:14px; margin-top:8px; font-size:13px; }
-  .links a, .links button { color:var(--blue); border:none; padding:0; background:none; text-decoration:none; font-size:13px; }
-  .save { width:100%; padding:14px; font-size:17px; margin-top:24px; }
+  .err { color:var(--red); font-size:13px; margin-top:8px; }
+
+  .bar { position:fixed; left:0; right:0; bottom:0; background:rgba(255,255,255,.96); backdrop-filter:blur(8px); border-top:1px solid var(--line);
+    padding:10px 16px calc(env(safe-area-inset-bottom) + 10px); z-index:6; }
+  .bar button { width:100%; max-width:608px; display:block; margin:0 auto; padding:14px; font-size:17px; }
+
   .done { margin-top:28px; }
   .done h2 { font-size:13px; color:var(--sub); margin:0 0 4px; }
   .item { padding:12px 2px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6; }
-  .item q { display:block; quotes:none; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  .item q { quotes:none; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
   .item small { color:var(--sub); }
-  .tag { font-size:12px; padding:1px 7px; border-radius:4px; background:var(--soft); color:var(--sub); }
-  .tag.ok { background:#dbeddb; color:#2b593f; } .tag.ng { background:#ffe2dd; color:#5d1715; }
   dialog { border:none; border-radius:14px; padding:0; width:min(560px, 94vw); max-height:86vh; }
   dialog::backdrop { background:rgba(0,0,0,.35); }
   .dhead { padding:14px 16px; border-bottom:1px solid var(--line); display:flex; gap:8px; align-items:center; position:sticky; top:0; background:#fff; }
@@ -61,13 +84,13 @@
   .blist button { display:block; width:100%; text-align:left; border:none; border-bottom:1px solid var(--line); border-radius:0; padding:12px 2px; }
   .blist small { color:var(--sub); margin-left:6px; }
   label { display:block; font-size:13px; color:var(--sub); margin:14px 0 4px; }
-  #toast { position:fixed; left:50%; bottom:calc(env(safe-area-inset-bottom) + 24px); transform:translateX(-50%); background:var(--fg); color:#fff;
+  #toast { position:fixed; left:50%; bottom:calc(env(safe-area-inset-bottom) + 90px); transform:translateX(-50%); background:var(--fg); color:#fff;
     padding:10px 16px; border-radius:10px; font-size:14px; max-width:90vw; opacity:0; transition:.2s; pointer-events:none; z-index:20; }
   #toast.on { opacity:1; }
 </style>
 </head>
 <body>
-<header><h1>📚 本クリップ</h1><button class="icon hidden" id="menuBtn" aria-label="メニュー">⋯</button></header>
+<header><h1>📚 本クリップ</h1><button class="icon hidden" id="menuBtn" aria-label="設定">⚙︎</button></header>
 
 <section id="login" class="hidden"><main>
   <form id="loginForm" style="max-width:420px;margin:24px auto">
@@ -82,47 +105,28 @@
 <section id="home" class="hidden"><main>
   <button class="book" id="bookBtn"><span>📖</span><b id="bookName">本を選ぶ</b><small id="bookApp"></small><span>›</span></button>
 
-  <div class="step">
-    <h2>① クリップを録音</h2>
-    <div class="recwrap">
-      <button class="recbtn" id="clipRec" aria-label="クリップを録音"><span></span></button>
-      <div class="recinfo">
-        <div class="timer" id="clipTimer">00:00</div>
-        <div class="hint" id="clipHint">もう1台で再生し、近づけて押す</div>
-        <div class="meter hidden" id="clipMeter"><i></i></div>
+  <div class="listen" id="listen">
+    <div class="lrow">
+      <button class="recbtn" id="recBtn" aria-label="聞き取り開始・停止"><span></span></button>
+      <div class="linfo">
+        <div class="timer" id="timer">00:00</div>
+        <div class="state gap" id="state">押すと聞き取りを始めます</div>
       </div>
     </div>
-    <div class="busy hidden" id="clipBusy"><div class="spin"></div><span>文字起こし中…</span></div>
-    <textarea id="clipText" placeholder="ここにクリップの文字が入ります（直接直せます）"></textarea>
-    <div class="links">
-      <button id="clipFileBtn">音声・動画ファイルから</button>
-      <button id="clipRawBtn" class="hidden">整える前に戻す</button>
-    </div>
-    <input type="file" id="clipFile" accept="audio/*,video/*" class="hidden">
+    <div class="meter hidden" id="meter"><i></i><b id="thrMark"></b></div>
+    <button class="cutbtn hidden" id="cutBtn">✂︎ ここで区切る</button>
+    <p class="hint" id="howto" style="margin:10px 0 0">もう1台でクリップを順番に再生するだけでOK。音が<span class="gapSec">2</span>秒止まると、自動で次のクリップに分けます。終わったら■で止めます。</p>
   </div>
 
-  <div class="step">
-    <h2>② ポイントを話す</h2>
-    <div class="recwrap">
-      <button class="recbtn mic" id="ptRec" aria-label="ポイントを話す"><span></span></button>
-      <div class="recinfo">
-        <div class="timer" id="ptTimer">00:00</div>
-        <div class="hint">刺さった理由や気づきを、思いつくまま話す</div>
-      </div>
-    </div>
-    <div class="busy hidden" id="ptBusy"><div class="spin"></div><span>まとめ中…</span></div>
-    <textarea class="pts" id="ptText" placeholder="- 箇条書きで入ります（直接直せます）"></textarea>
-    <input id="noteText" placeholder="メモ（章・時間など。なくてもOK）" style="margin-top:10px">
-  </div>
-
-  <button class="primary save" id="saveBtn">Notionに保存</button>
-  <p class="hint" style="text-align:center">本のページの「Points」の最後に追加されます</p>
+  <div class="clips" id="clips"></div>
 
   <div class="done">
     <h2>最近保存したクリップ</h2>
     <div id="doneList"></div>
   </div>
-</main></section>
+</main>
+<div class="bar"><button class="primary" id="saveBtn" disabled>Notionに保存</button></div>
+</section>
 
 <dialog id="bookDlg">
   <div class="dhead"><b>本を選ぶ</b><button class="icon" id="bookClose">✕</button></div>
@@ -139,9 +143,14 @@
 </dialog>
 
 <dialog id="menuDlg">
-  <div class="dhead"><b>メニュー</b><button class="icon" id="menuClose">✕</button></div>
+  <div class="dhead"><b>設定</b><button class="icon" id="menuClose">✕</button></div>
   <div class="dbody">
-    <p class="hint" id="whoami"></p>
+    <label>何秒音が止まったら区切るか</label>
+    <select id="setGap"><option value="1.5">1.5秒</option><option value="2">2秒（標準）</option><option value="3">3秒</option><option value="5">5秒</option></select>
+    <label>声とみなす音の大きさ</label>
+    <select id="setThr"><option value="-55">小さい音も拾う（離れた場所で再生）</option><option value="-45">標準</option><option value="-35">大きい音だけ（周りがうるさい）</option></select>
+    <p class="hint">メーターの黒い線より右に緑が伸びている間が「声あり」です。朗読の途中で区切られてしまうときは秒数を長く、クリップの間で区切られないときは短くしてください。</p>
+    <p class="hint" id="whoami" style="margin-top:18px"></p>
     <button id="logout" style="width:100%">ログアウト</button>
   </div>
 </dialog>
@@ -154,21 +163,32 @@ const SB_URL = "https://oqtyorwlrnrcyjxiassg.supabase.co";
 const FN = SB_URL + "/functions/v1/book-clip";
 const sb = supabase.createClient(SB_URL, "sb_publishable_5KRsDfHG07lsUL7uUr6zpQ_2ehucxbJ");
 const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
 const toast = (t, ms=2500) => { const e=$("toast"); e.textContent=t; e.classList.add("on"); clearTimeout(e._t); e._t=setTimeout(()=>e.classList.remove("on"), ms); };
 const show = id => { for (const s of ["login","home"]) $(s).classList.toggle("hidden", s!==id); $("menuBtn").classList.toggle("hidden", id!=="home"); };
+const fmt = s => String(Math.floor(s/60)).padStart(2,"0")+":"+String(Math.floor(s%60)).padStart(2,"0");
 
-// ===== 端末に下書きを残す（途中で閉じても消えない） =====
+// ===== 端末への保存 =====
 const LS = { get:(k,d)=>{ try { return JSON.parse(localStorage.getItem("bc_"+k)) ?? d; } catch { return d; } },
              set:(k,v)=>{ try { localStorage.setItem("bc_"+k, JSON.stringify(v)); } catch {} } };
-let book = LS.get("book", null), clipRaw = "", done = LS.get("done", []);
-function saveDraft() { LS.set("draft", { clip:$("clipText").value, pts:$("ptText").value, note:$("noteText").value }); }
-function loadDraft() { const d = LS.get("draft", {}); $("clipText").value=d.clip||""; $("ptText").value=d.pts||""; $("noteText").value=d.note||""; }
-for (const id of ["clipText","ptText","noteText"]) $(id).addEventListener("input", saveDraft);
+let book = LS.get("book", null), done = LS.get("done", []);
+const cfg = Object.assign({ gap:2, thr:-45 }, LS.get("cfg", {}));
+// クリップ: { id, n, status:'busy'|'ok'|'ng', sents:[{t,on}], raw, points, ptBusy, dur, err, edit }
+let clips = LS.get("clips", []).map(c => c.status === "busy" ? { ...c, status:"ng", err:"途中でアプリを閉じたため、文字起こしできませんでした" } : c);
+const audio = new Map(); // クリップID → 音声（この画面を開いている間だけ）
+let seq = LS.get("seq", clips.reduce((m,c)=>Math.max(m,c.n),0));
+const persist = () => LS.set("clips", clips.map(({ edit, ptBusy, ...c }) => c));
 
-function renderBook() {
-  $("bookName").textContent = book ? book.title : "本を選ぶ";
-  $("bookApp").textContent = book?.app || "";
+// ===== 文に分ける =====
+function splitSents(text) {
+  const out = [];
+  for (const line of String(text).split(/\n+/)) {
+    const m = line.match(/[^。！？!?]+[。！？!?]*[」』）)]*/g) || [];
+    for (const s of m) if (s.trim()) out.push({ t:s.trim(), on:true });
+  }
+  return out;
 }
+const clipText = c => c.sents.filter(s => s.on).map(s => s.t).join("");
 
 // ===== サーバー呼び出し =====
 async function token() { const { data } = await sb.auth.getSession(); return data.session?.access_token || ""; }
@@ -181,104 +201,223 @@ async function api(body) {
   if (!r.ok || d.error) throw new Error(d.error || ("エラー " + r.status));
   return d;
 }
-
-// ===== 録音（クリップ用・ポイント用の2つ） =====
-const mime = ["audio/mp4","audio/webm;codecs=opus","audio/webm"].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
-const fmt = s => String(Math.floor(s/60)).padStart(2,"0")+":"+String(Math.floor(s%60)).padStart(2,"0");
-let active = null, wakeLock = null;
-
-function makeRecorder({ btn, timer, meter, kind, onDone }) {
-  return async function toggle() {
-    if (active && active.kind === kind) return active.stop();
-    if (active) return toast("先に今の録音を止めてください");
-    if (kind === "clip" && !book) return toast("先に本を選んでください");
-    let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation:false, noiseSuppression:false, autoGainControl:true } }); }
-    catch { return toast("マイクを使えません。設定でマイクを許可してください", 4000); }
-    const parts = []; const rec = new MediaRecorder(stream, mime ? { mimeType:mime, audioBitsPerSecond:64000 } : {});
-    rec.ondataavailable = e => e.data.size && parts.push(e.data);
-    const start = Date.now(); let ac, raf;
-    const tick = setInterval(() => { $(timer).textContent = fmt((Date.now()-start)/1000); }, 250);
-    if (meter) {
-      try {
-        ac = new (window.AudioContext || window.webkitAudioContext)();
-        const an = ac.createAnalyser(); an.fftSize = 1024; ac.createMediaStreamSource(stream).connect(an);
-        const buf = new Float32Array(an.fftSize); $(meter).classList.remove("hidden");
-        const loop = () => { an.getFloatTimeDomainData(buf); let m=0; for (const v of buf) m=Math.max(m,Math.abs(v));
-          $(meter).firstElementChild.style.width = Math.min(100, m*160)+"%"; raf=requestAnimationFrame(loop); }; loop();
-      } catch {}
-    }
-    try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
-    rec.onstop = () => {
-      clearInterval(tick); cancelAnimationFrame(raf); ac?.close?.(); stream.getTracks().forEach(t => t.stop());
-      if (meter) $(meter).classList.add("hidden");
-      wakeLock?.release?.(); wakeLock = null; $(btn).classList.remove("on"); active = null;
-      const blob = new Blob(parts, { type: rec.mimeType || mime || "audio/mp4" });
-      if ((Date.now()-start) < 800 || !blob.size) return toast("録音が短すぎました");
-      onDone(blob);
-    };
-    rec.start(1000); $(btn).classList.add("on"); $(timer).textContent = "00:00";
-    active = { kind, stop: () => rec.state !== "inactive" && rec.stop() };
-  };
-}
-
 async function transcribe(blob, kind) {
   const fd = new FormData();
-  const ext = (blob.type||"").includes("webm") ? "webm" : (blob.type||"").includes("video") ? "mp4" : (blob.name?.split(".").pop() || "m4a");
+  const ext = (blob.type||"").includes("webm") ? "webm" : "m4a";
   fd.append("action","transcribe"); fd.append("kind",kind); fd.append("book", book?.title || "");
-  fd.append("file", blob, blob.name || ("audio."+ext));
+  fd.append("file", blob, "audio."+ext);
   return api(fd);
 }
 
-async function handleClip(blob) {
-  if (blob.size > 25*1024*1024) return toast("25MBを超えるファイルは文字起こしできません。短く切ってください", 4500);
-  $("clipBusy").classList.remove("hidden"); $("clipRec").disabled = true;
-  try {
-    const { raw, text } = await transcribe(blob, "clip");
-    if (!text) { toast("言葉を聞き取れませんでした。音量を上げるか、近づけてください", 4000); return; }
-    clipRaw = raw;
-    const cur = $("clipText").value.trim();
-    $("clipText").value = cur ? cur + "\n" + text : text; // 続けて録ったときは後ろに足す
-    $("clipRawBtn").classList.toggle("hidden", !raw || raw === text); saveDraft();
-  } catch (e) { toast(e.message, 5000); }
-  finally { $("clipBusy").classList.add("hidden"); $("clipRec").disabled = false; }
+// ===== 聞き取り（音が止まったら自動で区切る） =====
+const mime = ["audio/mp4","audio/webm;codecs=opus","audio/webm"].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+const MIN_VOICE = 700;      // これより声が短い区切りは捨てる（物音など）
+let S = null;               // 聞き取り中の状態
+let wakeLock = null;
+
+async function startListen() {
+  if (!book) return toast("先に本を選んでください");
+  if (ptRec) return toast("ポイントの録音を先に止めてください");
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:true } }); }
+  catch { return toast("マイクを使えません。設定でマイクを許可してください", 4000); }
+  const ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume?.();
+  const an = ac.createAnalyser(); an.fftSize = 1024; ac.createMediaStreamSource(stream).connect(an);
+  S = { stream, ac, an, buf:new Float32Array(an.fftSize), start:Date.now(), rec:null, seg:null, silent:0, last:performance.now() };
+  try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+  newSegment();
+  S.timer = setInterval(listenTick, 50);
+  $("recBtn").classList.add("on"); $("listen").classList.add("on");
+  $("meter").classList.remove("hidden"); $("cutBtn").classList.remove("hidden"); $("howto").classList.add("hidden");
+  $("thrMark").style.left = levelPct(cfg.thr) + "%";
 }
-async function handlePoint(blob) {
-  $("ptBusy").classList.remove("hidden"); $("ptRec").disabled = true;
-  try {
-    const { text } = await transcribe(blob, "point");
-    if (!text) { toast("言葉を聞き取れませんでした"); return; }
-    const cur = $("ptText").value.trim();
-    $("ptText").value = cur ? cur + "\n" + text : text; saveDraft();
-  } catch (e) { toast(e.message, 5000); }
-  finally { $("ptBusy").classList.add("hidden"); $("ptRec").disabled = false; }
+const levelPct = db => Math.max(0, Math.min(100, (db + 70) / 70 * 100));
+
+function newSegment() {
+  const parts = [];
+  const rec = new MediaRecorder(S.stream, mime ? { mimeType:mime, audioBitsPerSecond:64000 } : {});
+  const seg = { parts, voice:0, born:Date.now(), keep:false };
+  rec.ondataavailable = e => e.data.size && parts.push(e.data);
+  rec.onstop = () => {
+    if (!seg.keep) return;
+    addClip(new Blob(parts, { type: rec.mimeType || mime || "audio/mp4" }), (Date.now()-seg.born)/1000);
+  };
+  rec.start(500);
+  S.rec = rec; S.seg = seg; S.silent = 0;
+}
+// 今の区切りを閉じて、すぐ次を録り始める（声のない区切りは捨てる）
+function cut(manual=false) {
+  if (!S) return false;
+  const seg = S.seg, rec = S.rec;
+  seg.keep = seg.voice >= (manual ? 300 : MIN_VOICE);
+  try { rec.stop(); } catch {}
+  newSegment();
+  return seg.keep;
+}
+function listenTick() {
+  const now = performance.now(), dt = now - S.last; S.last = now;
+  S.an.getFloatTimeDomainData(S.buf);
+  let sum = 0; for (const v of S.buf) sum += v*v;
+  const db = 20 * Math.log10(Math.sqrt(sum / S.buf.length) + 1e-9);
+  $("meter").firstElementChild.style.width = levelPct(db) + "%";
+  $("timer").textContent = fmt((Date.now()-S.start)/1000);
+  const voiced = db > cfg.thr;
+  if (voiced) { S.seg.voice += dt; S.silent = 0; }
+  else S.silent += dt;
+  const st = $("state");
+  if (S.seg.voice >= MIN_VOICE) {
+    if (S.silent >= cfg.gap*1000) { cut(); st.className = "state gap"; st.textContent = "区切りました。次のクリップを再生してください"; return; }
+    st.className = voiced ? "state voice" : "state gap";
+    st.textContent = voiced ? `● クリップ${seq+1}を録音中` : `音が止まりました… あと${Math.max(0, cfg.gap - S.silent/1000).toFixed(1)}秒で区切ります`;
+  } else {
+    // 声が出る前の無音は長く持たない（容量節約のため録り直す）
+    if (S.silent > 3000 && Date.now() - S.seg.born > 8000) { S.seg.keep = false; try { S.rec.stop(); } catch {} newSegment(); }
+    if (!st.textContent.startsWith("区切りました")) { st.className = "state gap"; st.textContent = "次のクリップを待っています"; }
+  }
+}
+function stopListen() {
+  if (!S) return;
+  clearInterval(S.timer);
+  const cur = S; cur.seg.keep = cur.seg.voice >= MIN_VOICE;
+  try { cur.rec.stop(); } catch {}
+  setTimeout(() => { cur.stream.getTracks().forEach(t => t.stop()); cur.ac.close?.(); }, 300);
+  S = null;
+  wakeLock?.release?.(); wakeLock = null;
+  $("recBtn").classList.remove("on"); $("listen").classList.remove("on");
+  $("meter").classList.add("hidden"); $("cutBtn").classList.add("hidden"); $("howto").classList.remove("hidden");
+  $("state").className = "state gap"; $("state").textContent = "押すと聞き取りを始めます";
+}
+$("recBtn").onclick = () => S ? stopListen() : startListen();
+$("cutBtn").onclick = () => toast(cut(true) ? "区切りました" : "まだ声を拾っていません");
+
+// ===== クリップの追加と文字起こし =====
+function addClip(blob, dur) {
+  const c = { id: Date.now().toString(36) + Math.random().toString(36).slice(2,6), n: ++seq, status:"busy", sents:[], raw:"", points:"", dur };
+  LS.set("seq", seq);
+  audio.set(c.id, blob);
+  clips.push(c); persist(); render();
+  runTranscribe(c);
+}
+let running = 0; const waiting = [];
+function runTranscribe(c) {
+  if (running >= 2) { waiting.push(c); return; }
+  running++;
+  (async () => {
+    c.status = "busy"; c.err = ""; render();
+    try {
+      const { raw, text } = await transcribe(audio.get(c.id), "clip");
+      if (!text) throw new Error("言葉を聞き取れませんでした");
+      c.raw = raw; c.sents = splitSents(text); c.status = "ok";
+    } catch (e) { c.status = "ng"; c.err = e.message; }
+    persist(); render();
+  })().finally(() => { running--; const n = waiting.shift(); if (n) runTranscribe(n); });
 }
 
-$("clipRec").onclick = makeRecorder({ btn:"clipRec", timer:"clipTimer", meter:"clipMeter", kind:"clip", onDone:handleClip });
-$("ptRec").onclick = makeRecorder({ btn:"ptRec", timer:"ptTimer", meter:null, kind:"point", onDone:handlePoint });
-$("clipFileBtn").onclick = () => { if (!book) return toast("先に本を選んでください"); $("clipFile").click(); };
-$("clipFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) handleClip(f); };
-$("clipRawBtn").onclick = () => { if (!clipRaw) return; $("clipText").value = clipRaw; $("clipRawBtn").classList.add("hidden"); saveDraft(); };
+// ===== ポイント（クリップごとに話す） =====
+let ptRec = null;
+async function togglePoint(c) {
+  if (ptRec && ptRec.id === c.id) { ptRec.stop(); return; }
+  if (ptRec) return toast("ほかのポイントを録音中です");
+  if (S) return toast("聞き取りを止めてから話してください");
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio:true }); }
+  catch { return toast("マイクを使えません"); }
+  const parts = [], rec = new MediaRecorder(stream, mime ? { mimeType:mime, audioBitsPerSecond:64000 } : {}), t0 = Date.now();
+  rec.ondataavailable = e => e.data.size && parts.push(e.data);
+  rec.onstop = async () => {
+    stream.getTracks().forEach(t => t.stop()); ptRec = null;
+    if (Date.now() - t0 < 800) { render(); return toast("短すぎました"); }
+    c.ptBusy = true; render();
+    try {
+      const { text } = await transcribe(new Blob(parts, { type: rec.mimeType || mime }), "point");
+      if (text) c.points = c.points ? c.points.trim() + "\n" + text : text;
+      else toast("聞き取れませんでした");
+    } catch (e) { toast(e.message, 5000); }
+    c.ptBusy = false; persist(); render();
+  };
+  rec.start(500);
+  ptRec = { id:c.id, stop:() => rec.state !== "inactive" && rec.stop() };
+  render();
+}
+
+// ===== 表示 =====
+let player = null;
+function render() {
+  $("clips").innerHTML = clips.map(c => {
+    const head = `<div class="chead"><b>クリップ ${c.n}</b><span>${c.dur ? fmt(c.dur) : ""}</span><span class="sp"></span>
+      ${audio.has(c.id) ? `<button data-a="play" data-id="${c.id}" aria-label="聞き直す">▶︎</button>` : ""}
+      <button data-a="del" data-id="${c.id}" aria-label="削除">🗑</button></div>`;
+    if (c.status === "busy") return `<div class="clip">${head}<div class="busy"><div class="spin"></div>文字起こし中…</div></div>`;
+    if (c.status === "ng") return `<div class="clip">${head}<div class="err">${esc(c.err)}</div>
+      ${audio.has(c.id) ? `<div class="ctools"><button data-a="retry" data-id="${c.id}">もう一度文字起こし</button></div>` : ""}</div>`;
+    const offN = c.sents.filter(s => !s.on).length;
+    const body = c.edit
+      ? `<textarea data-a="edit" data-id="${c.id}">${esc(clipText(c))}</textarea>`
+      : `<div class="sents">${c.sents.map((s,i) => `<span data-a="sent" data-id="${c.id}" data-i="${i}" class="${s.on?"":"off"}">${esc(s.t)}</span>`).join("")}</div>`;
+    const recOn = ptRec?.id === c.id;
+    return `<div class="clip">${head}${body}
+      <div class="ctools">
+        ${c.edit ? `<button data-a="editDone" data-id="${c.id}">編集を終える</button>`
+          : `<span class="hint" style="font-size:12px">文をタップで外す${offN ? `（${offN}文 外し中）` : ""}</span>
+             ${offN ? `<button data-a="allOn" data-id="${c.id}">全部戻す</button>` : ""}
+             <button data-a="editStart" data-id="${c.id}">文字を直す</button>`}
+      </div>
+      <div class="pts">
+        <div class="prow"><button class="micbtn ${recOn?"on":""}" data-a="pt" data-id="${c.id}">${recOn ? "■ 止める" : "🎤 ポイントを話す"}</button>
+          ${c.ptBusy ? `<div class="busy" style="margin:0"><div class="spin"></div>まとめ中…</div>` : ""}</div>
+        ${c.points || c.ptBusy ? `<textarea data-a="points" data-id="${c.id}" placeholder="- ポイント">${esc(c.points)}</textarea>` : ""}
+      </div></div>`;
+  }).join("");
+  const ready = clips.filter(c => c.status === "ok" && (clipText(c) || c.points?.trim())).length;
+  const busy = clips.filter(c => c.status === "busy").length;
+  $("saveBtn").disabled = !ready || !!busy;
+  $("saveBtn").textContent = busy ? `文字起こし中…（残り${busy}件）` : ready ? `Notionに保存（${ready}件）` : "Notionに保存";
+}
+const byId = id => clips.find(c => c.id === id);
+$("clips").addEventListener("click", e => {
+  const t = e.target.closest("[data-a]"); if (!t) return;
+  const c = byId(t.dataset.id); if (!c) return;
+  const a = t.dataset.a;
+  if (a === "sent") { const s = c.sents[+t.dataset.i]; s.on = !s.on; persist(); render(); }
+  else if (a === "allOn") { c.sents.forEach(s => s.on = true); persist(); render(); }
+  else if (a === "editStart") { c.edit = true; render(); }
+  else if (a === "editDone") { c.edit = false; render(); }
+  else if (a === "pt") togglePoint(c);
+  else if (a === "retry") runTranscribe(c);
+  else if (a === "play") {
+    if (player) { player.pause(); URL.revokeObjectURL(player.src); player = null; return; }
+    player = new Audio(URL.createObjectURL(audio.get(c.id))); player.play();
+    player.onended = () => { URL.revokeObjectURL(player.src); player = null; };
+  }
+  else if (a === "del") {
+    if (!confirm(`クリップ ${c.n} を消しますか？`)) return;
+    clips = clips.filter(x => x !== c); audio.delete(c.id); persist(); render();
+  }
+});
+$("clips").addEventListener("input", e => {
+  const t = e.target; const c = byId(t.dataset.id); if (!c) return;
+  if (t.dataset.a === "points") { c.points = t.value; persist(); }
+  if (t.dataset.a === "edit") { c.sents = splitSents(t.value); persist(); }
+});
 
 // ===== 保存 =====
 $("saveBtn").onclick = async () => {
   if (!book) return toast("先に本を選んでください");
-  const clip = { quote:$("clipText").value.trim(), points:$("ptText").value.trim(), note:$("noteText").value.trim() };
-  if (!clip.quote && !clip.points) return toast("クリップかポイントを入れてください");
+  const ready = clips.filter(c => c.status === "ok" && (clipText(c) || c.points?.trim()));
+  if (!ready.length) return;
   $("saveBtn").disabled = true; $("saveBtn").textContent = "保存中…";
-  const entry = { ...clip, book:book.title, url:book.url, at:Date.now() };
   try {
-    const d = await api({ action:"save", pageId:book.id, clips:[clip] });
-    entry.ok = true;
-    $("clipText").value = ""; $("ptText").value = ""; $("noteText").value = ""; clipRaw = ""; $("clipRawBtn").classList.add("hidden"); saveDraft();
-    $("clipTimer").textContent = "00:00"; $("ptTimer").textContent = "00:00";
-    toast(d.note || "Notionに保存しました");
-  } catch (e) { entry.ok = false; toast(e.message, 6000); return; }
-  finally { $("saveBtn").disabled = false; $("saveBtn").textContent = "Notionに保存"; }
-  done = [entry, ...done].slice(0, 30); LS.set("done", done); renderDone();
+    const d = await api({ action:"save", pageId:book.id, clips: ready.map(c => ({ quote:clipText(c), points:c.points || "" })) });
+    const at = Date.now();
+    done = [...ready.map(c => ({ quote:clipText(c), points:c.points, book:book.title, url:book.url, at })), ...done].slice(0, 30); LS.set("done", done);
+    clips = clips.filter(c => !ready.includes(c)); ready.forEach(c => audio.delete(c.id));
+    if (!clips.length) { seq = 0; LS.set("seq", 0); }
+    persist(); renderDone();
+    toast(d.note || `${ready.length}件をNotionに保存しました`);
+  } catch (e) { toast(e.message, 6000); }
+  render();
 };
 function renderDone() {
-  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
   $("doneList").innerHTML = done.length ? done.map(d => `<div class="item"><q>${esc(d.quote || d.points)}</q>
     <small>${esc(d.book)}・${new Date(d.at).toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})}</small>
     ${d.url ? ` <a href="${esc(d.url)}" target="_blank" style="font-size:12px;color:var(--blue)">Notionで開く</a>` : ""}</div>`).join("")
@@ -286,11 +425,12 @@ function renderDone() {
 }
 
 // ===== 本を選ぶ =====
+function renderBook() { $("bookName").textContent = book ? book.title : "本を選ぶ"; $("bookApp").textContent = book?.app || ""; }
 let books = [], qTimer;
 async function loadBooks(q="") {
   $("bookList").innerHTML = `<p class="hint">読み込み中…</p>`;
   try { books = (await api({ action:"books", q })).books; renderBooks(); }
-  catch (e) { $("bookList").innerHTML = `<p class="hint" style="color:var(--red)">${e.message}</p>`; }
+  catch (e) { $("bookList").innerHTML = `<p class="hint" style="color:var(--red)">${esc(e.message)}</p>`; }
 }
 function renderBooks() {
   const el = $("bookList"); el.innerHTML = "";
@@ -298,9 +438,13 @@ function renderBooks() {
   for (const b of books) {
     const btn = document.createElement("button");
     btn.textContent = b.title; const s = document.createElement("small"); s.textContent = [b.app, b.score].filter(Boolean).join("・"); btn.append(s);
-    btn.onclick = () => { book = b; LS.set("book", b); renderBook(); $("bookDlg").close(); };
+    btn.onclick = () => { selectBook(b); $("bookDlg").close(); };
     el.append(btn);
   }
+}
+function selectBook(b) {
+  if (book && b.id !== book.id && clips.some(c => c.status === "ok")) toast("未保存のクリップは、切り替えた本に保存されます", 5000);
+  book = b; LS.set("book", b); renderBook();
 }
 $("bookBtn").onclick = () => { $("bookDlg").showModal(); $("bookQ").value = ""; loadBooks(); };
 $("bookClose").onclick = () => $("bookDlg").close();
@@ -309,12 +453,15 @@ $("newBtn").onclick = async () => {
   const title = $("newTitle").value.trim(); if (!title) return toast("書名を入れてください");
   $("newBtn").disabled = true;
   try { const { book:b } = await api({ action:"newBook", title, app:$("newApp").value });
-    book = b; LS.set("book", b); renderBook(); $("newTitle").value = ""; $("bookDlg").close(); toast("Book Listに追加しました"); }
+    selectBook(b); $("newTitle").value = ""; $("bookDlg").close(); toast("Book Listに追加しました"); }
   catch (e) { toast(e.message, 5000); }
   finally { $("newBtn").disabled = false; }
 };
 
-// ===== メニュー・ログイン =====
+// ===== 設定・ログイン =====
+function applyCfg() { document.querySelectorAll(".gapSec").forEach(e => e.textContent = cfg.gap); $("setGap").value = String(cfg.gap); $("setThr").value = String(cfg.thr); }
+$("setGap").onchange = e => { cfg.gap = +e.target.value; LS.set("cfg", cfg); applyCfg(); };
+$("setThr").onchange = e => { cfg.thr = +e.target.value; LS.set("cfg", cfg); applyCfg(); $("thrMark").style.left = levelPct(cfg.thr) + "%"; };
 $("menuBtn").onclick = async () => { const { data } = await sb.auth.getUser(); $("whoami").textContent = data.user?.email ? "ログイン中: " + data.user.email : ""; $("menuDlg").showModal(); };
 $("menuClose").onclick = () => $("menuDlg").close();
 $("logout").onclick = async () => { await sb.auth.signOut(); $("menuDlg").close(); show("login"); };
@@ -325,8 +472,9 @@ $("loginForm").onsubmit = async e => {
   if (error) { $("lMsg").textContent = "ログインできませんでした：" + error.message; return; }
   $("lPass").value = ""; show("home");
 };
+window.addEventListener("beforeunload", e => { if (S || clips.some(c => c.status === "busy")) { e.preventDefault(); e.returnValue = ""; } });
 
-renderBook(); loadDraft(); renderDone();
+applyCfg(); renderBook(); render(); renderDone();
 token().then(t => show(t ? "home" : "login"));
 </script>
 </body>
