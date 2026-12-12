@@ -71,6 +71,26 @@
     padding:10px 16px calc(env(safe-area-inset-bottom) + 10px); z-index:6; }
   .bar button { width:100%; max-width:608px; display:block; margin:0 auto; padding:14px; font-size:17px; }
 
+  .tabs { display:flex; gap:6px; margin-top:12px; background:var(--soft); padding:4px; border-radius:10px; }
+  .tabs button { flex:1; border:none; padding:9px; font-size:15px; border-radius:8px; color:var(--sub); }
+  .tabs button.on { background:#fff; color:var(--fg); box-shadow:0 1px 3px rgba(0,0,0,.08); font-weight:600; }
+  .tlead { display:flex; align-items:center; gap:8px; margin-top:16px; }
+  .tlead .hint { flex:1; }
+  .linkbtn { border:none; padding:0; color:var(--blue); font-size:13px; white-space:nowrap; }
+  .qcard { border:1px solid var(--line); border-radius:12px; padding:14px; margin-top:12px; }
+  .qcard .q { font-weight:600; font-size:15px; line-height:1.6; }
+  .qcard .q .dot { color:var(--blue); font-size:12px; margin-left:6px; font-weight:400; }
+  .qcard textarea { min-height:90px; font-size:15px; }
+  .qtools { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .qtools button { border-radius:20px; padding:6px 12px; font-size:14px; }
+  .qtools button.on { background:var(--blue); color:#fff; border-color:var(--blue); }
+  .hints { background:#f1f6fd; border-radius:10px; padding:10px 12px; margin-top:10px; font-size:14px; line-height:1.6; }
+  .hints div { padding:3px 0; }
+  .hints div::before { content:"💡 "; }
+  .draftbox { background:var(--soft); border-radius:10px; padding:10px 12px; margin-top:10px; font-size:14px; line-height:1.7; }
+  .draftbox .dt { color:var(--sub); font-size:12px; margin-bottom:4px; }
+  .draftbox .row { display:flex; gap:14px; margin-top:6px; }
+  .draftbox .row button { border:none; padding:0; color:var(--blue); font-size:13px; }
   .done { margin-top:28px; }
   .done h2 { font-size:13px; color:var(--sub); margin:0 0 4px; }
   .item { padding:12px 2px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6; }
@@ -105,6 +125,14 @@
 <section id="home" class="hidden"><main>
   <button class="book" id="bookBtn"><span>📖</span><b id="bookName">本を選ぶ</b><small id="bookApp"></small><span>›</span></button>
 
+  <div class="tabs"><button class="on" data-tab="clip">🎧 クリップ</button><button data-tab="thoughts">✍️ 感想文</button></div>
+
+  <div id="tabThoughts" class="hidden">
+    <div class="tlead"><span class="hint" id="tStatus">本を選ぶと、Notionの設問を読み込みます</span><button id="tReload" class="linkbtn">Notionから読み直す</button></div>
+    <div id="qList"></div>
+  </div>
+
+  <div id="tabClip">
   <div class="listen" id="listen">
     <div class="lrow">
       <button class="recbtn" id="recBtn" aria-label="聞き取り開始・停止"><span></span></button>
@@ -124,8 +152,9 @@
     <h2>最近保存したクリップ</h2>
     <div id="doneList"></div>
   </div>
+  </div>
 </main>
-<div class="bar"><button class="primary" id="saveBtn" disabled>Notionに保存</button></div>
+<div class="bar"><button class="primary" id="saveBtn" disabled>Notionに保存</button><button class="primary hidden" id="tSaveBtn" disabled>感想をNotionに保存</button></div>
 </section>
 
 <dialog id="bookDlg">
@@ -201,10 +230,10 @@ async function api(body) {
   if (!r.ok || d.error) throw new Error(d.error || ("エラー " + r.status));
   return d;
 }
-async function transcribe(blob, kind) {
+async function transcribe(blob, kind, q="") {
   const fd = new FormData();
   const ext = (blob.type||"").includes("webm") ? "webm" : "m4a";
-  fd.append("action","transcribe"); fd.append("kind",kind); fd.append("book", book?.title || "");
+  fd.append("action","transcribe"); fd.append("kind",kind); fd.append("book", book?.title || ""); fd.append("q", q);
   fd.append("file", blob, "audio."+ext);
   return api(fd);
 }
@@ -445,6 +474,7 @@ function renderBooks() {
 function selectBook(b) {
   if (book && b.id !== book.id && clips.some(c => c.status === "ok")) toast("未保存のクリップは、切り替えた本に保存されます", 5000);
   book = b; LS.set("book", b); renderBook();
+  T = null; if (tab === "thoughts") loadQuestions(); else renderThoughts();
 }
 $("bookBtn").onclick = () => { $("bookDlg").showModal(); $("bookQ").value = ""; loadBooks(); };
 $("bookClose").onclick = () => $("bookDlg").close();
@@ -456,6 +486,124 @@ $("newBtn").onclick = async () => {
     selectBook(b); $("newTitle").value = ""; $("bookDlg").close(); toast("Book Listに追加しました"); }
   catch (e) { toast(e.message, 5000); }
   finally { $("newBtn").disabled = false; }
+};
+
+// ===== 感想文（Notionの設問に答える） =====
+let tab = "clip", T = null; // T: { bookId, qs:[{id,q,orig,text,icon,hints,draft,busy}], points }
+const ansKey = () => "ans_" + (book?.id || "");
+function switchTab(t) {
+  tab = t;
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+  $("tabClip").classList.toggle("hidden", t !== "clip"); $("tabThoughts").classList.toggle("hidden", t !== "thoughts");
+  $("saveBtn").classList.toggle("hidden", t !== "clip"); $("tSaveBtn").classList.toggle("hidden", t !== "thoughts");
+  if (t === "thoughts" && (!T || T.bookId !== book?.id)) loadQuestions(); else renderThoughts();
+}
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  if (S) return toast("聞き取りを止めてから切り替えてください");
+  switchTab(b.dataset.tab);
+});
+$("tReload").onclick = () => {
+  if (T && T.qs.some(q => q.text !== q.orig) && !confirm("アプリで書いた未保存の答えは、Notionの内容に戻ります。読み直しますか？")) return;
+  LS.set(ansKey(), {}); T = null; loadQuestions();
+};
+
+async function loadQuestions() {
+  if (!book) { T = null; renderThoughts(); return; }
+  $("tStatus").textContent = "Notionから設問を読み込み中…"; $("qList").innerHTML = `<div class="busy"><div class="spin"></div>読み込み中…</div>`;
+  try {
+    const d = await api({ action:"questions", pageId:book.id });
+    const saved = LS.get(ansKey(), {});
+    T = { bookId:book.id, points:d.points, qs: d.questions.map(q => ({ ...q, orig:q.answer, text: saved[q.id] ?? q.answer, hints:null, draft:null, busy:"" })) };
+  } catch (e) { T = null; $("qList").innerHTML = `<p class="err">${esc(e.message)}</p>`; $("tStatus").textContent = ""; return; }
+  renderThoughts();
+}
+const persistAns = () => { if (!T) return; const m = {}; for (const q of T.qs) if (q.text !== q.orig) m[q.id] = q.text; LS.set(ansKey(), m); };
+const ctxBody = q => ({ book:book?.title, points:T.points, q:q.q, answers:T.qs.filter(x => x !== q).map(x => ({ q:x.q, text:x.text })) });
+
+function renderThoughts() {
+  if (!T) {
+    if (!book) { $("qList").innerHTML = ""; $("tStatus").textContent = "本を選ぶと、Notionの設問を読み込みます"; }
+    $("tSaveBtn").disabled = true; return;
+  }
+  const answered = T.qs.filter(q => q.text.trim()).length, changed = T.qs.filter(q => q.text !== q.orig).length;
+  $("tStatus").textContent = `${answered}/${T.qs.length}問 回答済み` + (T.points ? "" : "（Pointsがまだないので、ヒントは控えめです）");
+  $("qList").innerHTML = T.qs.map((q, i) => {
+    const recOn = ptRec?.id === "q" + q.id;
+    return `<div class="qcard">
+      <div class="q">${esc(q.icon)} ${esc(q.q)}${q.text !== q.orig ? `<span class="dot">● 未保存</span>` : ""}</div>
+      <textarea data-q="${i}" placeholder="話すか、ここに書く">${esc(q.text)}</textarea>
+      <div class="qtools">
+        <button data-qa="mic" data-q="${i}" class="${recOn ? "on" : ""}">${recOn ? "■ 止める" : "🎤 話す"}</button>
+        <button data-qa="hint" data-q="${i}">💡 ヒント</button>
+        <button data-qa="draft" data-q="${i}">✍️ 下書き</button>
+      </div>
+      ${q.busy ? `<div class="busy"><div class="spin"></div>${esc(q.busy)}</div>` : ""}
+      ${q.hints ? `<div class="hints">${q.hints.map(h => `<div>${esc(h)}</div>`).join("")}</div>` : ""}
+      ${q.draft ? `<div class="draftbox"><div class="dt">AIの下書き（あなたのPointsと感想から）</div>${esc(q.draft).replace(/\n/g,"<br>")}
+        <div class="row"><button data-qa="useDraft" data-q="${i}">${q.text.trim() ? "後ろに足す" : "これを使う"}</button><button data-qa="closeDraft" data-q="${i}">閉じる</button></div></div>` : ""}
+    </div>`;
+  }).join("");
+  $("tSaveBtn").disabled = !changed;
+  $("tSaveBtn").textContent = changed ? `感想をNotionに保存（${changed}問）` : "感想をNotionに保存";
+}
+
+$("qList").addEventListener("input", e => {
+  const i = e.target.dataset.q; if (i == null || !T) return;
+  const q = T.qs[+i]; const was = q.text !== q.orig; q.text = e.target.value; persistAns();
+  if (was !== (q.text !== q.orig)) { const pos = e.target.selectionStart; renderThoughts(); const t = document.querySelector(`#qList textarea[data-q="${i}"]`); t.focus(); t.setSelectionRange(pos, pos); }
+  else { const changed = T.qs.filter(x => x.text !== x.orig).length; $("tSaveBtn").disabled = !changed; $("tSaveBtn").textContent = changed ? `感想をNotionに保存（${changed}問）` : "感想をNotionに保存"; }
+});
+$("qList").addEventListener("click", async e => {
+  const b = e.target.closest("[data-qa]"); if (!b || !T) return;
+  const q = T.qs[+b.dataset.q], a = b.dataset.qa;
+  if (a === "mic") return toggleAnswerMic(q);
+  if (a === "closeDraft") { q.draft = null; return renderThoughts(); }
+  if (a === "useDraft") { q.text = q.text.trim() ? q.text.trim() + "\n" + q.draft : q.draft; q.draft = null; persistAns(); return renderThoughts(); }
+  if (q.busy) return;
+  q.busy = a === "hint" ? "ヒントを考え中…" : "下書きを作成中…"; renderThoughts();
+  try {
+    if (a === "hint") q.hints = (await api({ action:"hint", ...ctxBody(q), current:q.text })).hints;
+    else q.draft = (await api({ action:"draft", ...ctxBody(q) })).text;
+  } catch (err) { toast(err.message, 5000); }
+  q.busy = ""; renderThoughts();
+});
+
+async function toggleAnswerMic(q) {
+  const key = "q" + q.id;
+  if (ptRec && ptRec.id === key) { ptRec.stop(); return; }
+  if (ptRec) return toast("ほかの録音を止めてください");
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio:true }); }
+  catch { return toast("マイクを使えません"); }
+  const parts = [], rec = new MediaRecorder(stream, mime ? { mimeType:mime, audioBitsPerSecond:64000 } : {}), t0 = Date.now();
+  rec.ondataavailable = e => e.data.size && parts.push(e.data);
+  rec.onstop = async () => {
+    stream.getTracks().forEach(t => t.stop()); ptRec = null;
+    if (Date.now() - t0 < 800) { renderThoughts(); return toast("短すぎました"); }
+    q.busy = "文章に整えています…"; renderThoughts();
+    try {
+      const { text } = await transcribe(new Blob(parts, { type: rec.mimeType || mime }), "answer", q.q);
+      if (text) { q.text = q.text.trim() ? q.text.trim() + "\n" + text : text; persistAns(); }
+      else toast("聞き取れませんでした");
+    } catch (e) { toast(e.message, 5000); }
+    q.busy = ""; renderThoughts();
+  };
+  rec.start(500);
+  ptRec = { id:key, stop:() => rec.state !== "inactive" && rec.stop() };
+  renderThoughts();
+}
+
+$("tSaveBtn").onclick = async () => {
+  if (!T) return;
+  const changed = T.qs.filter(q => q.text !== q.orig && q.text.trim());
+  if (!changed.length) return toast("空の答えは保存しません");
+  $("tSaveBtn").disabled = true; $("tSaveBtn").textContent = "保存中…";
+  try {
+    await api({ action:"saveAnswers", answers: changed.map(q => ({ id:q.id, text:q.text })) });
+    changed.forEach(q => q.orig = q.text); persistAns();
+    toast(`${changed.length}問をNotionに保存しました`);
+  } catch (e) { toast(e.message, 6000); }
+  renderThoughts();
 };
 
 // ===== 設定・ログイン =====

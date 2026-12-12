@@ -61,6 +61,10 @@ Deno.serve(async (req) => {
     if (body.action === "newBook") return json(await newBook(body));
     if (body.action === "tidy") return json({ text: await tidy(body.kind, body.text, body.book ?? "") });
     if (body.action === "save") return json(await save(body));
+    if (body.action === "questions") return json(await questions(body));
+    if (body.action === "hint") return json(await hint(body));
+    if (body.action === "draft") return json(await draft(body));
+    if (body.action === "saveAnswers") return json(await saveAnswers(body));
     return json({ error: "不明な処理" }, 400);
   } catch (e) {
     console.error(e);
@@ -196,6 +200,7 @@ async function transcribe(form: FormData) {
   const file = form.get("file") as File;
   const kind = String(form.get("kind") ?? "clip"); // clip（本の音声） / point（自分の感想）
   const book = String(form.get("book") ?? "");
+  const q = String(form.get("q") ?? "");
   if (!file) throw new Error("音声がありません");
   const fd = new FormData();
   fd.append("file", file, file.name || "audio.m4a");
@@ -213,7 +218,7 @@ async function transcribe(form: FormData) {
   const raw = String(d.text ?? "").trim();
   if (!raw) return { raw, text: "" };
   let text = raw;
-  try { text = await tidy(kind, raw, book); } catch (e) { console.error("tidy", e); }
+  try { text = await tidy(kind, raw, book, q); } catch (e) { console.error("tidy", e); }
   return { raw, text };
 }
 
@@ -230,19 +235,124 @@ const POINT_PROMPT = (book: string) => `以下は、本${book ? `『${book}』` 
 - 話していない内容や解釈は足さない
 - 各行を「- 」で始め、箇条書きだけを出力する`;
 
-async function tidy(kind: string, text: string, book: string) {
-  if (!text?.trim()) return "";
+const ANSWER_PROMPT = (book: string, q: string) => `以下は、本${book ? `『${book}』` : ""}の感想文の設問「${q}」に、本人が声で答えた文字起こしです。
+話し言葉を、本人が書いたような自然な文章に整えてください。
+- 「えー」「なんか」などの言いよどみや言い直しは取る
+- 本人の言葉づかい・考えをそのまま生かす。話していない内容・解釈・きれいな結論は足さない
+- です・ます調にはせず、本人の口調に近い常体（〜だ、〜と思った）で書く
+- 整えた文章だけを出力する（前置きや見出しは付けない）`;
+
+async function claude(prompt: string, maxTokens = 2000) {
   const model = await setting("tidy_model", "claude-sonnet-5-5");
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": env("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({
-      model,
-      max_tokens: 4000,
-      messages: [{ role: "user", content: `${kind === "point" ? POINT_PROMPT(book) : CLIP_PROMPT(book)}\n\n---\n${text}` }],
-    }),
+    body: JSON.stringify({ model, max_tokens: maxTokens, messages: [{ role: "user", content: prompt }] }),
   });
   const d = await r.json();
   if (!r.ok) throw new Error(`Claude: ${d.error?.message ?? r.status}`);
   return (d.content ?? []).map((c: any) => c.text ?? "").join("").trim();
+}
+
+async function tidy(kind: string, text: string, book: string, q = "") {
+  if (!text?.trim()) return "";
+  const p = kind === "point" ? POINT_PROMPT(book) : kind === "answer" ? ANSWER_PROMPT(book, q) : CLIP_PROMPT(book);
+  return claude(`${p}\n\n---\n${text}`, 4000);
+}
+
+// ---------- 感想文（Thoughts の設問） ----------
+const firstLine = (s: string) => s.split("\n").map((x) => x.trim()).find(Boolean) ?? "";
+
+// 本のページから、Thoughts の設問（囲み）と今の答え、Points の中身を読む
+async function questions(body: any) {
+  const pageId = String(body.pageId ?? "");
+  if (!pageId) throw new Error("本を選んでください");
+  const list = await children(pageId);
+  const ti = list.findIndex((b) => /^thoughts$/i.test(headingText(b) ?? ""));
+  const pi = list.findIndex((b) => /^points$/i.test(headingText(b) ?? ""));
+  const sectionAfter = (i: number) => {
+    if (i < 0) return [];
+    let e = i + 1;
+    while (e < list.length && headingText(list[e]) === null && !(list[e].type === "divider" && list[e + 1] && headingText(list[e + 1]) !== null)) e++;
+    return list.slice(i + 1, e);
+  };
+  const qs: any[] = [];
+  for (const b of sectionAfter(ti)) {
+    if (b.type !== "callout") continue;
+    const full = plain(b.callout?.rich_text);
+    const q = firstLine(full);
+    if (!q) continue;
+    let answer = full.slice(full.indexOf(q) + q.length).trim();
+    if (b.has_children) {
+      const kids = await children(b.id);
+      const t = kids.map((k) => plain(k[k.type]?.rich_text)).filter((x) => x.trim()).join("\n");
+      answer = [answer, t].filter(Boolean).join("\n");
+    }
+    qs.push({ id: b.id, q, answer, icon: b.callout?.icon?.emoji ?? "" });
+  }
+  // Points：クリップ本文と 💭 の感想（子要素）を文章にする
+  const pts: string[] = [];
+  for (const b of sectionAfter(pi)) {
+    if (b.type !== "bulleted_list_item") continue;
+    const t = plain(b.bulleted_list_item?.rich_text).trim();
+    if (!t && !b.has_children) continue;
+    let line = t ? `・${t}` : "";
+    if (b.has_children) {
+      const kids = await children(b.id);
+      const k = kids.map((x) => plain(x[x.type]?.rich_text).trim()).filter(Boolean);
+      if (k.length) line += "\n" + k.map((x) => `  ${x}`).join("\n");
+    }
+    if (line) pts.push(line);
+  }
+  if (!qs.length) throw new Error("このページにThoughtsの設問（囲み）が見つかりませんでした");
+  return { questions: qs, points: pts.join("\n").slice(0, 20000) };
+}
+
+const ctx = (body: any) => `本: ${body.book || "（不明）"}
+--- 本人が残したPoints（本の一節と、💭は本人の感想） ---
+${body.points || "（まだありません）"}
+--- ほかの設問への本人の答え ---
+${(body.answers ?? []).filter((a: any) => a.text?.trim()).map((a: any) => `Q. ${a.q}\nA. ${a.text}`).join("\n") || "（まだありません）"}`;
+
+// 答えを考えるきっかけになる問いかけを出す（答えそのものは書かない）
+async function hint(body: any) {
+  const text = await claude(`あなたは読書感想文を書く人のそばにいる、聞き上手な相棒です。
+本人が設問「${body.q}」に答えるのを手伝います。答えを代わりに書くのではなく、本人が自分の言葉で話し出せるきっかけを作ってください。
+- 本人のPointsや💭の感想の中から、この設問につながりそうなものを具体的に挙げて、問いかける
+- 短い問いかけを2〜3個。各行を「- 」で始め、1行60字以内
+- 本人が書いていない感想や結論を決めつけない
+- 問いかけだけを出力する
+
+${ctx(body)}${body.current?.trim() ? `\n--- この設問への今の答え（途中） ---\n${body.current}` : ""}`, 800);
+  return { hints: text.split("\n").map((s) => s.replace(/^\s*[-・*•]\s*/, "").trim()).filter(Boolean).slice(0, 4) };
+}
+
+// どうしても浮かばないときの下書き（本人の Points と感想だけを材料にする）
+async function draft(body: any) {
+  const text = await claude(`本人の読書メモをもとに、感想文の設問「${body.q}」への答えの下書きを書いてください。
+- 材料は下の本人のPoints・💭の感想・ほかの答えだけ。そこにない感想や体験を作らない
+- 本人の口調に近い常体（〜だ、〜と思った）で、2〜4文
+- 材料が足りないときは、書けた範囲で短く書く
+- 下書きの文章だけを出力する
+
+${ctx(body)}`, 1000);
+  return { text };
+}
+
+// 設問の囲みの中に答えを入れる（前の答えは置き換える）
+async function saveAnswers(body: any) {
+  const answers = (body.answers ?? []).filter((a: any) => a.id && a.text?.trim());
+  if (!answers.length) throw new Error("保存する答えがありません");
+  for (const a of answers) {
+    const blk = await notion(`blocks/${a.id}`, "GET");
+    if (blk.type !== "callout") continue;
+    const q = firstLine(plain(blk.callout?.rich_text));
+    // 囲みの1行目（設問）だけを残し、中の答えは入れ替える
+    await notion(`blocks/${a.id}`, "PATCH", { callout: { rich_text: rt(q) } });
+    if (blk.has_children) for (const k of await children(a.id)) await notion(`blocks/${k.id}`, "DELETE");
+    const paras = String(a.text).split(/\n+/).map((s: string) => s.trim()).filter(Boolean)
+      .map((s: string) => ({ object: "block", type: "paragraph", paragraph: { rich_text: rt(s) } }));
+    await notion(`blocks/${a.id}/children`, "PATCH", { children: paras });
+  }
+  return { ok: true, saved: answers.length };
 }
