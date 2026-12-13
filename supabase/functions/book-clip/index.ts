@@ -120,9 +120,14 @@ const rt = (s: string) => [{ type: "text", text: { content: s.slice(0, 1900) } }
 
 async function books(body: any) {
   const q = String(body.q ?? "").trim();
+  // 並び順：edited（最後に編集した順）/ created（追加した順）/ finish・reading（読み終えた日の新しい順。reading は画面側で途中の本を上にする）
+  const sort = String(body.sort ?? "edited");
+  const sorts = sort === "created" ? [{ timestamp: "created_time", direction: "descending" }]
+    : sort === "finish" || sort === "reading" ? [{ property: "Finish Day", direction: "descending" }, { timestamp: "last_edited_time", direction: "descending" }]
+    : [{ timestamp: "last_edited_time", direction: "descending" }];
   const d = await notion(`data_sources/${BOOK_DS()}/query`, "POST", {
     page_size: 100,
-    sorts: [{ timestamp: "last_edited_time", direction: "descending" }],
+    sorts,
     ...(q ? { filter: { property: "Title", title: { contains: q } } } : {}),
   });
   return {
@@ -131,6 +136,7 @@ async function books(body: any) {
       title: plain(p.properties?.Title?.title),
       app: p.properties?.["Book App"]?.select?.name ?? "",
       score: p.properties?.Score?.select?.name ?? "",
+      finish: p.properties?.["Finish Day"]?.date?.start ?? "",
       url: p.url,
       edited: p.last_edited_time,
     })).filter((b: any) => b.title),

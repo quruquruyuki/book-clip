@@ -218,6 +218,8 @@
 <dialog id="menuDlg">
   <div class="dhead"><b>設定</b><button class="icon" id="menuClose">✕</button></div>
   <div class="dbody">
+    <label>「本を選ぶ」の並び順</label>
+    <select id="setSort"><option value="edited">最後に編集した順</option><option value="created">追加した順</option><option value="finish">読み終えた日の新しい順</option><option value="reading">読んでいる途中の本を上に</option></select>
     <label>何秒音が止まったら区切るか</label>
     <select id="setGap"><option value="1.5">1.5秒</option><option value="2">2秒（標準）</option><option value="3">3秒</option><option value="5">5秒</option></select>
     <label>声とみなす音の大きさ</label>
@@ -245,7 +247,7 @@ const fmt = s => String(Math.floor(s/60)).padStart(2,"0")+":"+String(Math.floor(
 const LS = { get:(k,d)=>{ try { return JSON.parse(localStorage.getItem("bc_"+k)) ?? d; } catch { return d; } },
              set:(k,v)=>{ try { localStorage.setItem("bc_"+k, JSON.stringify(v)); } catch {} } };
 let book = LS.get("book", null), done = LS.get("done", []);
-const cfg = Object.assign({ gap:2, thr:-65 }, LS.get("cfg", {}));
+const cfg = Object.assign({ gap:2, thr:-65, sort:"edited" }, LS.get("cfg", {}));
 // 選択肢にない古い値は、近い感度に合わせる（標準より鈍い設定はなくした）
 if (![-50, -58, -65, -72].includes(cfg.thr)) cfg.thr = cfg.thr > -50 ? -50 : cfg.thr > -62 ? -58 : -65;
 // クリップ: { id, n, status:'busy'|'ok'|'ng', sents:[{t,on}], raw, points, ptBusy, dur, err, edit }
@@ -552,7 +554,12 @@ document.querySelectorAll(".qx").forEach(b => b.onclick = () => {
 let books = [], qTimer;
 async function loadBooks(q="") {
   $("bookList").innerHTML = `<p class="hint">読み込み中…</p>`;
-  try { books = (await api({ action:"books", q })).books; renderBooks(); }
+  try {
+    books = (await api({ action:"books", q, sort:cfg.sort })).books;
+    // 読んでいる途中（読み終えた日が空）の本を上にまとめる。並びはそれぞれ最後に編集した順のまま
+    if (cfg.sort === "reading") books = [...books.filter(b => !b.finish), ...books.filter(b => b.finish)];
+    renderBooks();
+  }
   catch (e) { $("bookList").innerHTML = `<p class="hint" style="color:var(--red)">${esc(e.message)}</p>`; }
 }
 function renderBooks() {
@@ -758,7 +765,8 @@ document.querySelectorAll("dialog").forEach(d => {
 });
 
 // ===== 設定・ログイン =====
-function applyCfg() { document.querySelectorAll(".gapSec").forEach(e => e.textContent = cfg.gap); $("setGap").value = String(cfg.gap); $("setThr").value = String(cfg.thr); }
+$("setSort").onchange = e => { cfg.sort = e.target.value; LS.set("cfg", cfg); };
+function applyCfg() { $("setSort").value = cfg.sort; document.querySelectorAll(".gapSec").forEach(e => e.textContent = cfg.gap); $("setGap").value = String(cfg.gap); $("setThr").value = String(cfg.thr); }
 $("setGap").onchange = e => { cfg.gap = +e.target.value; LS.set("cfg", cfg); applyCfg(); };
 $("setThr").onchange = e => { cfg.thr = +e.target.value; LS.set("cfg", cfg); applyCfg(); $("thrMark").style.left = levelPct(cfg.thr) + "%"; };
 $("menuBtn").onclick = async () => { const { data } = await sb.auth.getUser(); $("whoami").textContent = data.user?.email ? "ログイン中: " + data.user.email : ""; $("menuDlg").showModal(); };
