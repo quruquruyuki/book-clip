@@ -166,6 +166,7 @@
       </div>
     </div>
     <div class="meter hidden" id="meter"><i></i><b id="thrMark"></b></div>
+    <div class="hint" id="lvl" style="font-size:12px;margin-top:4px"></div>
     <button class="cutbtn hidden" id="cutBtn">✂︎ ここで区切る</button>
     <p class="hint" id="howto" style="margin:10px 0 0">もう1台でクリップを順番に再生するだけでOK。音が<span class="gapSec">2</span>秒止まると、自動で次のクリップに分けます。終わったら■で止めます。</p>
   </div>
@@ -218,7 +219,7 @@
     <label>何秒音が止まったら区切るか</label>
     <select id="setGap"><option value="1.5">1.5秒</option><option value="2">2秒（標準）</option><option value="3">3秒</option><option value="5">5秒</option></select>
     <label>声とみなす音の大きさ</label>
-    <select id="setThr"><option value="-55">小さい音も拾う（離れた場所で再生）</option><option value="-45">標準</option><option value="-35">大きい音だけ（周りがうるさい）</option></select>
+    <select id="setThr"><option value="-55">小さい音も拾う（離れた場所で再生）</option><option value="-50">標準</option><option value="-45">やや大きめ</option><option value="-35">大きい音だけ（周りがうるさい）</option></select>
     <p class="hint">メーターの黒い線より右に緑が伸びている間が「声あり」です。朗読の途中で区切られてしまうときは秒数を長く、クリップの間で区切られないときは短くしてください。</p>
     <p class="hint" id="whoami" style="margin-top:18px"></p>
     <button id="logout" style="width:100%">ログアウト</button>
@@ -242,7 +243,7 @@ const fmt = s => String(Math.floor(s/60)).padStart(2,"0")+":"+String(Math.floor(
 const LS = { get:(k,d)=>{ try { return JSON.parse(localStorage.getItem("bc_"+k)) ?? d; } catch { return d; } },
              set:(k,v)=>{ try { localStorage.setItem("bc_"+k, JSON.stringify(v)); } catch {} } };
 let book = LS.get("book", null), done = LS.get("done", []);
-const cfg = Object.assign({ gap:2, thr:-45 }, LS.get("cfg", {}));
+const cfg = Object.assign({ gap:2, thr:-50 }, LS.get("cfg", {}));
 // クリップ: { id, n, status:'busy'|'ok'|'ng', sents:[{t,on}], raw, points, ptBusy, dur, err, edit }
 let clips = LS.get("clips", []).map(c => c.status === "busy" ? { ...c, status:"ng", err:"途中でアプリを閉じたため、文字起こしできませんでした" } : c);
 const audio = new Map(); // クリップID → 音声（この画面を開いている間だけ）
@@ -288,12 +289,15 @@ let wakeLock = null;
 async function startListen() {
   if (!book) return toast("先に本を選んでください");
   if (ptRec) return toast("ポイントの録音を先に止めてください");
+  // iPhoneでは、ボタンを押した直後に音声の仕組みを作らないと音量が測れないことがあるので先に作る
+  const ac = new (window.AudioContext || window.webkitAudioContext)();
+  ac.resume?.();
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:true } }); }
-  catch { return toast("マイクを使えません。設定でマイクを許可してください", 4000); }
-  const ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume?.();
+  catch { ac.close?.(); return toast("マイクを使えません。設定でマイクを許可してください", 4000); }
+  try { await ac.resume?.(); } catch {}
   const an = ac.createAnalyser(); an.fftSize = 1024; ac.createMediaStreamSource(stream).connect(an);
-  S = { stream, ac, an, buf:new Float32Array(an.fftSize), start:Date.now(), rec:null, seg:null, silent:0, last:performance.now() };
+  S = { stream, ac, an, buf:new Float32Array(an.fftSize), start:Date.now(), rec:null, seg:null, silent:0, last:performance.now(), peak:-200, blind:false };
   try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
   newSegment();
   S.timer = setInterval(listenTick, 50);
@@ -319,7 +323,7 @@ function newSegment() {
 function cut(manual=false) {
   if (!S) return false;
   const seg = S.seg, rec = S.rec;
-  seg.keep = seg.voice >= (manual ? 300 : MIN_VOICE);
+  seg.keep = S.blind ? Date.now() - seg.born > 1500 : seg.voice >= (manual ? 300 : MIN_VOICE);
   try { rec.stop(); } catch {}
   newSegment();
   return seg.keep;
@@ -331,6 +335,17 @@ function listenTick() {
   const db = 20 * Math.log10(Math.sqrt(sum / S.buf.length) + 1e-9);
   $("meter").firstElementChild.style.width = levelPct(db) + "%";
   $("timer").textContent = fmt((Date.now()-S.start)/1000);
+  S.peak = Math.max(S.peak, db);
+  $("lvl").textContent = db < -150 ? "音量：測れていません" : `音量 ${Math.round(db)}dB（声とみなす：${cfg.thr}dB以上）`;
+  // 3秒たっても音量がまったく測れないときは、自動の区切りをやめて全部残す
+  if (!S.blind && Date.now() - S.start > 3000 && S.peak < -120) {
+    S.blind = true;
+    toast("この端末では音量を測れないため、自動では区切れません。「ここで区切る」か■で区切ってください", 6000);
+  }
+  if (S.blind) {
+    $("state").className = "state voice"; $("state").textContent = `● 録音中（区切りは手動）`;
+    return;
+  }
   const voiced = db > cfg.thr;
   if (voiced) { S.seg.voice += dt; S.silent = 0; }
   else S.silent += dt;
@@ -348,13 +363,13 @@ function listenTick() {
 function stopListen() {
   if (!S) return;
   clearInterval(S.timer);
-  const cur = S; cur.seg.keep = cur.seg.voice >= MIN_VOICE;
+  const cur = S; cur.seg.keep = cur.blind ? Date.now() - cur.seg.born > 1500 : cur.seg.voice >= MIN_VOICE;
   try { cur.rec.stop(); } catch {}
   setTimeout(() => { cur.stream.getTracks().forEach(t => t.stop()); cur.ac.close?.(); }, 300);
   S = null;
   wakeLock?.release?.(); wakeLock = null;
   $("recBtn").classList.remove("on"); $("listen").classList.remove("on");
-  $("meter").classList.add("hidden"); $("cutBtn").classList.add("hidden"); $("howto").classList.remove("hidden");
+  $("meter").classList.add("hidden"); $("cutBtn").classList.add("hidden"); $("howto").classList.remove("hidden"); $("lvl").textContent = "";
   $("state").className = "state gap"; $("state").textContent = "押すと聞き取りを始めます";
 }
 $("recBtn").onclick = () => S ? stopListen() : startListen();
