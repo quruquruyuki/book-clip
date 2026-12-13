@@ -120,7 +120,11 @@ async function searchBooks(body: any) {
   if (!q) throw new Error("書名を入れてください");
   let items: any[] = [];
   try {
-    const r = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=12&printType=books&langRestrict=ja`);
+    // キーなしだと共用の上限ですぐ止まるので、Google Cloud の APIキーを使う（GOOGLE_BOOKS_KEY → GOOGLE_PSI_KEY の順）
+    const key = env("GOOGLE_BOOKS_KEY") || env("GOOGLE_PSI_KEY");
+    const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=12&printType=books&langRestrict=ja`;
+    let r = await fetch(key ? `${url}&key=${key}` : url);
+    if (!r.ok && key) { console.error("google books (key)", r.status, (await r.text()).slice(0, 300)); r = await fetch(url); }
     if (r.ok) {
       const d = await r.json();
       items = (d.items ?? []).map((v: any) => {
@@ -136,27 +140,34 @@ async function searchBooks(body: any) {
           cover: img, isbn,
         };
       });
-    } else console.error("google books", r.status, await r.text());
+    } else console.error("google books", r.status, (await r.text()).slice(0, 300));
   } catch (e) { console.error("google books", e); }
 
   if (items.length < 3) {
-    try {
-      const r = await fetch(`https://ndlsearch.ndl.go.jp/api/opensearch?title=${encodeURIComponent(q)}&cnt=10`);
-      if (r.ok) {
+    // 国立国会図書館サーチ：書名で探し、なければ全体（any）で探す
+    const unesc = (s: string) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+    const tag = (s: string, t: string) => unesc((s.match(new RegExp(`<${t}(?:\\s[^>]*)?>([\\s\\S]*?)</${t}>`)) ?? [])[1] ?? "");
+    for (const param of ["title", "any"]) {
+      try {
+        const r = await fetch(`https://ndlsearch.ndl.go.jp/api/opensearch?${param}=${encodeURIComponent(q)}&cnt=15&mediatype=1`, { headers: { "User-Agent": "book-clip/1.0" } });
         const xml = await r.text();
-        const tag = (s: string, t: string) => (s.match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`)) ?? [])[1]?.trim() ?? "";
-        for (const it of xml.split("<item>").slice(1)) {
+        if (!r.ok) { console.error("ndl", param, r.status, xml.slice(0, 200)); continue; }
+        const parts = xml.split(/<item(?:\s[^>]*)?>/).slice(1);
+        console.log("ndl", param, "items", parts.length);
+        for (const it of parts) {
           const isbn = (it.match(/<dc:identifier[^>]*ISBN[^>]*>([^<]+)</) ?? [])[1]?.replace(/-/g, "") ?? "";
+          const author = (tag(it, "author") || tag(it, "dc:creator")).replace(/\s*\[?著\]?$/, "");
           items.push({
-            title: tag(it, "title"),
-            author: tag(it, "author") || tag(it, "dc:creator"),
-            year: Number((tag(it, "dcterms:issued") || tag(it, "dc:date")).slice(0, 4)) || null,
-            publisher: tag(it, "dc:publisher"), description: "",
+            title: tag(it, "dc:title") || tag(it, "title"),
+            author,
+            year: Number((tag(it, "dcterms:issued") || tag(it, "dc:date")).match(/\d{4}/)?.[0]) || null,
+            publisher: tag(it, "dc:publisher"), description: "", // NDLの説明欄は紹介文ではないので使わない
             cover: isbn ? `https://ndlsearch.ndl.go.jp/thumbnail/${isbn}.jpg` : "", isbn,
           });
         }
-      }
-    } catch (e) { console.error("ndl", e); }
+        if (parts.length) break;
+      } catch (e) { console.error("ndl", param, e); }
+    }
   }
   // 同じ本の重複をまとめる
   const seen = new Set<string>();
