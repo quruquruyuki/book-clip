@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="本クリップ">
 <meta name="theme-color" content="#ffffff">
@@ -55,7 +55,10 @@
   .sents span.off { color:#c4c3bf; text-decoration:line-through; }
   .ctools { display:flex; gap:14px; flex-wrap:wrap; margin-top:6px; font-size:13px; align-items:center; }
   .ctools button { border:none; padding:0; color:var(--blue); font-size:13px; }
-  textarea, input, select { width:100%; font:inherit; border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:#fff; color:inherit; }
+  html, body { touch-action:manipulation; }
+  /* 16px未満だとiPhoneが入力時に自動で拡大するので16pxにそろえる */
+  textarea, input, select { font-size:16px !important; }
+  textarea, input, select { width:100%; font-family:inherit; line-height:inherit; border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:#fff; color:inherit; }
   textarea { min-height:100px; line-height:1.7; resize:vertical; margin-top:8px; }
   .pts { margin-top:10px; padding-top:10px; border-top:1px dashed var(--line); }
   .prow { display:flex; align-items:center; gap:8px; }
@@ -935,6 +938,12 @@ window.addEventListener("beforeunload", e => { if (S || clips.some(c => c.status
 
 applyCfg(); renderBook(); render(); renderDone(); renderCost();
 token().then(t => show(t ? "home" : "login"));
+</script>
+<script>
+  // iPhoneの2本指での拡大・ダブルタップでの拡大を止める
+  ["gesturestart","gesturechange"].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive:false }));
+  let lastTouch = 0;
+  document.addEventListener("touchend", e => { const n = Date.now(); if (n - lastTouch < 300 && !e.target.closest("input,textarea,select")) e.preventDefault(); lastTouch = n; }, { passive:false });
 </script>
 </body>
 </html>
