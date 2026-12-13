@@ -109,11 +109,13 @@
   .item { padding:12px 2px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6; }
   .item q { quotes:none; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
   .item small { color:var(--sub); }
-  dialog { border:none; border-radius:14px; padding:0; width:min(560px, 94vw); max-height:86vh; }
+  dialog { border:none; border-radius:14px; padding:0; width:min(560px, 94vw); max-height:86vh; max-height:86dvh; overflow:hidden; }
+  dialog[open] { display:flex; flex-direction:column; }
+  body.modal { overflow:hidden; }
   dialog::backdrop { background:rgba(0,0,0,.35); }
-  .dhead { padding:14px 16px; border-bottom:1px solid var(--line); display:flex; gap:8px; align-items:center; position:sticky; top:0; background:#fff; }
+  .dhead { padding:14px 16px; border-bottom:1px solid var(--line); display:flex; gap:8px; align-items:center; background:#fff; flex:none; }
   .dhead b { flex:1; }
-  .dbody { padding:12px 16px 18px; }
+  .dbody { padding:12px 16px 18px; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; flex:1; min-height:0; }
   .blist button { display:block; width:100%; text-align:left; border:none; border-bottom:1px solid var(--line); border-radius:0; padding:12px 2px; }
   .blist small { color:var(--sub); margin-left:6px; }
   label { display:block; font-size:13px; color:var(--sub); margin:14px 0 4px; }
@@ -702,6 +704,10 @@ $("kwBtn").onclick = async () => {
   } catch (e) { toast(e.message, 5000); }
   $("kwBtn").disabled = false; $("kwBtn").textContent = "キーワードを入れる";
 };
+
+document.querySelectorAll("dialog").forEach(d => {
+  new MutationObserver(() => document.body.classList.toggle("modal", [...document.querySelectorAll("dialog")].some(x => x.open))).observe(d, { attributes:true, attributeFilter:["open"] });
+});
 
 // ===== 設定・ログイン =====
 function applyCfg() { document.querySelectorAll(".gapSec").forEach(e => e.textContent = cfg.gap); $("setGap").value = String(cfg.gap); $("setThr").value = String(cfg.thr); }
