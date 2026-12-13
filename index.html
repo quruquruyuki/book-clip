@@ -144,6 +144,9 @@
   label { display:block; font-size:13px; color:var(--sub); margin:14px 0 4px; }
   #toast { position:fixed; left:50%; bottom:calc(env(safe-area-inset-bottom) + 90px); transform:translateX(-50%); background:var(--fg); color:#fff;
     padding:10px 16px; border-radius:10px; font-size:14px; max-width:90vw; opacity:0; transition:.2s; pointer-events:none; z-index:20; }
+  #toast.link { display:flex; gap:12px; align-items:center; white-space:nowrap; }
+  #toast.link.on { pointer-events:auto; }
+  #toast a { color:#fff; font-weight:600; text-decoration:underline; padding:4px 0; }
   #toast.on { opacity:1; }
 </style>
 </head>
@@ -266,7 +269,14 @@ const FN = SB_URL + "/functions/v1/book-clip";
 const sb = supabase.createClient(SB_URL, "sb_publishable_5KRsDfHG07lsUL7uUr6zpQ_2ehucxbJ");
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
-const toast = (t, ms=2500) => { const e=$("toast"); e.textContent=t; e.classList.add("on"); clearTimeout(e._t); e._t=setTimeout(()=>e.classList.remove("on"), ms); };
+const toast = (t, ms=2500) => { const e=$("toast"); e.textContent=t; e.classList.remove("link"); e.classList.add("on"); clearTimeout(e._t); e._t=setTimeout(()=>e.classList.remove("on"), ms); };
+// 保存したあと「Notionで開く」を8秒出す（タップするとNotionアプリ／ブラウザで本のページが開く）
+const notionUrl = b => b?.url || (b?.id ? "https://www.notion.so/" + b.id.replace(/-/g, "") : "");
+function savedToast(t, b = book) {
+  const u = notionUrl(b); if (!u) return toast(t);
+  const e = $("toast"); e.innerHTML = `<span>${esc(t)}</span><a href="${esc(u)}" target="_blank" rel="noopener">Notionで開く ›</a>`;
+  e.classList.add("on", "link"); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove("on", "link"), 8000);
+}
 const show = id => { for (const s of ["login","home"]) $(s).classList.toggle("hidden", s!==id); $("menuBtn").classList.toggle("hidden", id!=="home"); };
 const fmt = s => String(Math.floor(s/60)).padStart(2,"0")+":"+String(Math.floor(s%60)).padStart(2,"0");
 
@@ -551,7 +561,7 @@ $("saveBtn").onclick = async () => {
     clips = clips.filter(c => !ready.includes(c)); ready.forEach(c => audio.delete(c.id));
     if (!clips.length) { seq = 0; LS.set("seq", 0); }
     persist(); renderDone();
-    toast(d.note || `${ready.length}件をNotionに保存しました`);
+    savedToast(d.note || `${ready.length}件をNotionに保存しました`);
   } catch (e) { toast(e.message, 6000); }
   render();
 };
@@ -649,7 +659,7 @@ $("newBtn").onclick = async () => {
   try { const { book:b, summary } = await api({ action:"newBook", title, app:$("newApp").value,
       author:$("newAuthor").value.trim(), year:$("newYear").value.trim(), finishDay:$("newFinish").value,
       cover:picked?.cover || "", withCover:$("newWithCover").checked, description:picked?.description || "" });
-    selectBook(b); $("newTitle").value = ""; $("newFinish").value = ""; picked = null; $("bookDlg").close(); toast(summary ? "あらすじ付きでBook Listに追加しました" : "Book Listに追加しました"); }
+    selectBook(b); $("newTitle").value = ""; $("newFinish").value = ""; picked = null; $("bookDlg").close(); savedToast(summary ? "あらすじ付きで追加しました" : "Book Listに追加しました"); }
   catch (e) { toast(e.message, 5000); }
   finally { $("newBtn").disabled = false; $("newBtn").textContent = "追加して選ぶ"; }
 };
@@ -730,7 +740,7 @@ $("infoBody").addEventListener("change", async e => {
     const fd = new FormData(); fd.append("action","uploadCover"); fd.append("pageId", I.bookId); fd.append("file", blob, "cover.jpg");
     const d = await api(fd);
     const local = URL.createObjectURL(blob);
-    I.v.coverUrl = local; I.orig.coverUrl = local; I.picks = null; toast("カバーを入れました");
+    I.v.coverUrl = local; I.orig.coverUrl = local; I.picks = null; savedToast("カバーを入れました");
   } catch (err) { toast(err.message, 5000); }
   renderInfo();
 });
@@ -776,7 +786,7 @@ $("infoBody").addEventListener("click", async e => {
     await api({ action:"updateBook", pageId:I.bookId, info });
     I.orig = JSON.parse(JSON.stringify(I.v));
     if (book && book.id === I.bookId) { book = { ...book, title:I.v.title, app:I.v.app, score:I.v.score, finish:I.v.finish }; LS.set("book", book); renderBook(); }
-    toast("本の情報をNotionに保存しました");
+    savedToast("本の情報を保存しました");
   } catch (err) { toast(err.message, 5000); }
   renderInfo();
 });
@@ -897,7 +907,7 @@ $("tSaveBtn").onclick = async () => {
   try {
     await api({ action:"saveAnswers", answers: changed.map(q => ({ id:q.id, text:q.text })) });
     changed.forEach(q => q.orig = q.text); persistAns();
-    toast(`${changed.length}問をNotionに保存しました`);
+    savedToast(`${changed.length}問を保存しました`);
   } catch (e) { toast(e.message, 6000); }
   renderThoughts();
 };
@@ -910,7 +920,7 @@ $("kwBtn").onclick = async () => {
     const d = await api({ action:"keywords", pageId:book.id, book:book.title });
     addYen(d.yen, "thoughts");
     $("kwList").innerHTML = d.keywords.map(k => `<span>${esc(k)}</span>`).join("");
-    toast(d.keywords.length ? `${d.keywords.length}個をKeywordに入れました` : (d.note || "新しいキーワードはありませんでした"));
+    d.keywords.length ? savedToast(`${d.keywords.length}個をKeywordに入れました`) : toast(d.note || "新しいキーワードはありませんでした");
   } catch (e) { toast(e.message, 5000); }
   $("kwBtn").disabled = false; $("kwBtn").textContent = "キーワードを入れる";
 };
