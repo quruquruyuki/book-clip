@@ -91,6 +91,13 @@
   .draftbox .dt { color:var(--sub); font-size:12px; margin-bottom:4px; }
   .draftbox .row { display:flex; gap:14px; margin-top:6px; }
   .draftbox .row button { border:none; padding:0; color:var(--blue); font-size:13px; }
+  .cand { display:flex; gap:10px; align-items:center; width:100%; text-align:left; border:none; border-bottom:1px solid var(--line); border-radius:0; padding:10px 2px; background:none; }
+  .cand img, .cand .noimg { width:40px; height:58px; object-fit:cover; border-radius:3px; flex:none; background:#e9e9e7; display:flex; align-items:center; justify-content:center; }
+  .cand b { display:block; font-size:14px; font-weight:600; line-height:1.4; }
+  .cand small { color:var(--sub); font-size:12px; }
+  .kwbox { margin-top:18px; padding:14px; border:1px dashed var(--line); border-radius:12px; }
+  .kws { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .kws span { background:var(--soft); border-radius:12px; padding:3px 10px; font-size:13px; }
   .done { margin-top:28px; }
   .done h2 { font-size:13px; color:var(--sub); margin:0 0 4px; }
   .item { padding:12px 2px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6; }
@@ -130,6 +137,12 @@
   <div id="tabThoughts" class="hidden">
     <div class="tlead"><span class="hint" id="tStatus">本を選ぶと、Notionの設問を読み込みます</span><button id="tReload" class="linkbtn">Notionから読み直す</button></div>
     <div id="qList"></div>
+    <div class="kwbox" id="kwBox">
+      <div style="font-weight:600;font-size:15px">🔑 Keyword</div>
+      <p class="hint" style="margin:4px 0 0">PointsとThoughtsからAIがキーワードを選んで、NotionのKeyword欄に足します（すでにある語は足しません）</p>
+      <button id="kwBtn" style="margin-top:10px;width:100%">キーワードを入れる</button>
+      <div class="kws" id="kwList"></div>
+    </div>
   </div>
 
   <div id="tabClip">
@@ -162,11 +175,26 @@
   <div class="dbody">
     <button id="newToggle" style="width:100%;padding:11px">＋ 新しい本を追加</button>
     <div id="newForm" class="hidden" style="background:var(--soft);border-radius:10px;padding:12px;margin-top:8px">
-      <input id="newTitle" placeholder="書名　著者名">
-      <select id="newApp" style="margin-top:8px">
-        <option>Audible</option><option>audiobook</option><option>Kindle</option><option>Kobo</option><option>本</option><option>自炊</option>
-      </select>
-      <button class="primary" id="newBtn" style="width:100%;margin-top:10px">追加して選ぶ</button>
+      <div style="display:flex;gap:8px"><input id="newQ" placeholder="書名の一部で探す" type="search"><button id="newSearch" style="white-space:nowrap">検索</button></div>
+      <div id="newResults"></div>
+      <button id="newManual" class="linkbtn" style="margin-top:8px">見つからないので手入力する</button>
+      <div id="newSel" class="hidden" style="margin-top:10px">
+        <div style="display:flex;gap:10px;align-items:flex-start">
+          <img id="newCoverImg" alt="" style="width:56px;border-radius:4px;display:none;flex:none">
+          <div style="flex:1;min-width:0">
+            <input id="newTitle" placeholder="書名">
+            <input id="newAuthor" placeholder="著者" style="margin-top:6px">
+            <input id="newYear" placeholder="出版年（例 2024）" inputmode="numeric" style="margin-top:6px">
+          </div>
+        </div>
+        <label id="newCoverRow" style="display:flex;align-items:center;gap:8px;color:var(--fg);font-size:14px;margin-top:10px">
+          <input type="checkbox" id="newWithCover" checked style="width:auto"> 表紙をCoverに入れる</label>
+        <p class="hint" id="newSumHint" style="margin:6px 0 0"></p>
+        <select id="newApp" style="margin-top:8px">
+          <option>Audible</option><option>audiobook</option><option>Kindle</option><option>Kobo</option><option>本</option><option>自炊</option>
+        </select>
+        <button class="primary" id="newBtn" style="width:100%;margin-top:10px">追加して選ぶ</button>
+      </div>
     </div>
     <input id="bookQ" placeholder="書名で探す" type="search" style="margin-top:10px">
     <div class="blist" id="bookList"><p class="hint">読み込み中…</p></div>
@@ -479,20 +507,52 @@ function selectBook(b) {
   T = null; if (tab === "thoughts") loadQuestions(); else renderThoughts();
 }
 $("bookBtn").onclick = () => { $("bookDlg").showModal(); $("bookQ").value = ""; $("newForm").classList.add("hidden"); $("newToggle").classList.remove("hidden"); loadBooks(); };
+// ----- 新しい本：検索して選ぶ -----
+let picked = null; // 選んだ検索結果
 $("newToggle").onclick = () => {
   $("newToggle").classList.add("hidden"); $("newForm").classList.remove("hidden");
-  if (!$("newTitle").value) $("newTitle").value = $("bookQ").value.trim(); // 探していた書名をそのまま使う
-  $("newTitle").focus();
+  $("newSel").classList.add("hidden"); $("newResults").innerHTML = ""; picked = null;
+  $("newQ").value = $("bookQ").value.trim(); // 探していた書名をそのまま使う
+  if ($("newQ").value) searchNew(); else $("newQ").focus();
 };
+async function searchNew() {
+  const q = $("newQ").value.trim(); if (!q) return toast("書名を入れてください");
+  $("newResults").innerHTML = `<div class="busy"><div class="spin"></div>探しています…</div>`; $("newSel").classList.add("hidden");
+  try {
+    const { items } = await api({ action:"searchBooks", q });
+    if (!items.length) { $("newResults").innerHTML = `<p class="hint">見つかりませんでした。下の「手入力」から追加できます</p>`; return; }
+    $("newResults").innerHTML = items.map((b, i) => `<button class="cand" data-i="${i}">
+      ${b.cover ? `<img src="${esc(b.cover)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : `<span class="noimg">📕</span>`}
+      <span><b>${esc(b.title)}</b><small>${esc([b.author, b.year, b.publisher].filter(Boolean).join("・"))}</small></span></button>`).join("");
+    $("newResults").querySelectorAll(".cand").forEach(el => el.onclick = () => pickNew(items[+el.dataset.i]));
+  } catch (e) { $("newResults").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+function pickNew(b) {
+  picked = b || null;
+  $("newResults").innerHTML = "";
+  $("newTitle").value = b?.title || $("newQ").value.trim();
+  $("newAuthor").value = b?.author || ""; $("newYear").value = b?.year || "";
+  const img = $("newCoverImg");
+  if (b?.cover) { img.src = b.cover; img.style.display = ""; $("newCoverRow").classList.remove("hidden"); $("newWithCover").checked = true; }
+  else { img.style.display = "none"; $("newCoverRow").classList.add("hidden"); }
+  $("newSumHint").textContent = b?.description ? "紹介文から、あらすじをThoughtsの前に入れます" : "紹介文がないため、あらすじは入りません";
+  $("newSel").classList.remove("hidden"); $("newTitle").focus();
+}
+$("newSearch").onclick = searchNew;
+$("newQ").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); searchNew(); } });
+$("newManual").onclick = () => pickNew(null);
 $("bookClose").onclick = () => $("bookDlg").close();
 $("bookQ").oninput = () => { clearTimeout(qTimer); qTimer = setTimeout(() => loadBooks($("bookQ").value), 400); };
 $("newBtn").onclick = async () => {
   const title = $("newTitle").value.trim(); if (!title) return toast("書名を入れてください");
   $("newBtn").disabled = true;
-  try { const { book:b } = await api({ action:"newBook", title, app:$("newApp").value });
-    selectBook(b); $("newTitle").value = ""; $("bookDlg").close(); toast("Book Listに追加しました"); }
+  $("newBtn").textContent = "追加中…";
+  try { const { book:b, summary } = await api({ action:"newBook", title, app:$("newApp").value,
+      author:$("newAuthor").value.trim(), year:$("newYear").value.trim(),
+      cover:picked?.cover || "", withCover:$("newWithCover").checked, description:picked?.description || "" });
+    selectBook(b); $("newTitle").value = ""; picked = null; $("bookDlg").close(); toast(summary ? "あらすじ付きでBook Listに追加しました" : "Book Listに追加しました"); }
   catch (e) { toast(e.message, 5000); }
-  finally { $("newBtn").disabled = false; }
+  finally { $("newBtn").disabled = false; $("newBtn").textContent = "追加して選ぶ"; }
 };
 
 // ===== 感想文（Notionの設問に答える） =====
@@ -611,6 +671,18 @@ $("tSaveBtn").onclick = async () => {
     toast(`${changed.length}問をNotionに保存しました`);
   } catch (e) { toast(e.message, 6000); }
   renderThoughts();
+};
+
+$("kwBtn").onclick = async () => {
+  if (!book) return toast("先に本を選んでください");
+  if (T && T.qs.some(q => q.text !== q.orig)) toast("未保存の答えは使われません。先に感想を保存すると反映されます", 4000);
+  $("kwBtn").disabled = true; $("kwBtn").textContent = "選んでいます…";
+  try {
+    const d = await api({ action:"keywords", pageId:book.id, book:book.title });
+    $("kwList").innerHTML = d.keywords.map(k => `<span>${esc(k)}</span>`).join("");
+    toast(d.keywords.length ? `${d.keywords.length}個をKeywordに入れました` : (d.note || "新しいキーワードはありませんでした"));
+  } catch (e) { toast(e.message, 5000); }
+  $("kwBtn").disabled = false; $("kwBtn").textContent = "キーワードを入れる";
 };
 
 // ===== 設定・ログイン =====

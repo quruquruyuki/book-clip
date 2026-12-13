@@ -1,5 +1,6 @@
 // オーディオブックのクリップ用 Supabase Edge Function
-// action: books（Book Listの本一覧） / newBook（本を追加） / transcribe（文字起こし＋整える） / save（本のページのPointsに追記）
+// action: books（Book Listの本一覧） / searchBooks（本を探す） / newBook（本を追加・あらすじ） / transcribe（文字起こし＋整える）
+//         save（Pointsに追記） / questions・hint・draft・saveAnswers（感想文） / keywords（Keywordを足す）
 // 使うシークレット: ALLOWED_EMAIL, OPENAI_API_KEY, ANTHROPIC_API_KEY, NOTION_API_KEY
 // Book List のデータソースIDは秘密情報ではないので直接書いている（BOOK_DATA_SOURCE_ID で上書き可）
 
@@ -65,6 +66,8 @@ Deno.serve(async (req) => {
     if (body.action === "hint") return json(await hint(body));
     if (body.action === "draft") return json(await draft(body));
     if (body.action === "saveAnswers") return json(await saveAnswers(body));
+    if (body.action === "searchBooks") return json(await searchBooks(body));
+    if (body.action === "keywords") return json(await keywords(body));
     return json({ error: "不明な処理" }, 400);
   } catch (e) {
     console.error(e);
@@ -111,30 +114,127 @@ async function books(body: any) {
   };
 }
 
+// ---------- 本を探す（Googleブックス → 国立国会図書館の順） ----------
+async function searchBooks(body: any) {
+  const q = String(body.q ?? "").trim();
+  if (!q) throw new Error("書名を入れてください");
+  let items: any[] = [];
+  try {
+    const r = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=12&printType=books&langRestrict=ja`);
+    if (r.ok) {
+      const d = await r.json();
+      items = (d.items ?? []).map((v: any) => {
+        const i = v.volumeInfo ?? {};
+        const isbn = (i.industryIdentifiers ?? []).find((x: any) => x.type === "ISBN_13")?.identifier ?? (i.industryIdentifiers ?? [])[0]?.identifier ?? "";
+        const img = (i.imageLinks?.thumbnail ?? i.imageLinks?.smallThumbnail ?? "").replace(/^http:/, "https:").replace("&edge=curl", "");
+        return {
+          title: [i.title, i.subtitle].filter(Boolean).join(" "),
+          author: (i.authors ?? []).join("、"),
+          year: Number(String(i.publishedDate ?? "").slice(0, 4)) || null,
+          publisher: i.publisher ?? "",
+          description: i.description ?? "",
+          cover: img, isbn,
+        };
+      });
+    } else console.error("google books", r.status, await r.text());
+  } catch (e) { console.error("google books", e); }
+
+  if (items.length < 3) {
+    try {
+      const r = await fetch(`https://ndlsearch.ndl.go.jp/api/opensearch?title=${encodeURIComponent(q)}&cnt=10`);
+      if (r.ok) {
+        const xml = await r.text();
+        const tag = (s: string, t: string) => (s.match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`)) ?? [])[1]?.trim() ?? "";
+        for (const it of xml.split("<item>").slice(1)) {
+          const isbn = (it.match(/<dc:identifier[^>]*ISBN[^>]*>([^<]+)</) ?? [])[1]?.replace(/-/g, "") ?? "";
+          items.push({
+            title: tag(it, "title"),
+            author: tag(it, "author") || tag(it, "dc:creator"),
+            year: Number((tag(it, "dcterms:issued") || tag(it, "dc:date")).slice(0, 4)) || null,
+            publisher: tag(it, "dc:publisher"), description: "",
+            cover: isbn ? `https://ndlsearch.ndl.go.jp/thumbnail/${isbn}.jpg` : "", isbn,
+          });
+        }
+      }
+    } catch (e) { console.error("ndl", e); }
+  }
+  // 同じ本の重複をまとめる
+  const seen = new Set<string>();
+  items = items.filter((b) => {
+    if (!b.title) return false;
+    const k = b.isbn || `${b.title}|${b.author}`;
+    if (seen.has(k)) return false;
+    seen.add(k); return true;
+  }).slice(0, 12);
+  return { items };
+}
+
+// 紹介文から2〜3文のあらすじを作る（紹介文がないときは作らない）
+async function makeSummary(title: string, description: string) {
+  const desc = description.replace(/<[^>]+>/g, "").trim();
+  if (desc.length < 20) return "";
+  return claude(`次は本『${title}』の出版社などによる紹介文です。これをもとに、この本のあらすじ・内容を日本語で2〜3文にまとめてください。
+- 紹介文に書かれていることだけを使う。宣伝文句（「話題の」「必読」など）は省く
+- 小説の場合、結末のネタバレはしない
+- まとめた文章だけを出力する
+
+---
+${desc.slice(0, 4000)}`, 600);
+}
+
+// テンプレート（New Book）のブロックを作成用の形に写す
+const TEMPLATE_ID = () => env("BOOK_TEMPLATE_ID") || "eee0a18a-852f-489f-87d5-5f10559bf510";
+const copyRich = (r: any[] = []) => r.map((t) => ({ type: "text", text: { content: (t.plain_text ?? "").slice(0, 1900) }, annotations: t.annotations }));
+async function copyBlocks(id: string, depth = 0): Promise<any[]> {
+  const out: any[] = [];
+  for (const b of await children(id)) {
+    const t = b.type, v = b[t] ?? {};
+    let blk: any = null;
+    if (t === "divider") blk = { divider: {} };
+    else if (/^heading_[123]$/.test(t)) blk = { [t]: { rich_text: copyRich(v.rich_text), color: v.color, is_toggleable: v.is_toggleable } };
+    else if (["paragraph", "bulleted_list_item", "numbered_list_item", "quote", "toggle", "to_do"].includes(t)) blk = { [t]: { rich_text: copyRich(v.rich_text), color: v.color, ...(t === "to_do" ? { checked: false } : {}) } };
+    else if (t === "callout") blk = { callout: { rich_text: copyRich(v.rich_text), color: v.color, ...(v.icon?.type === "emoji" ? { icon: v.icon } : {}) } };
+    if (!blk) continue;
+    if (b.has_children && depth < 1 && t !== "divider") blk[t].children = await copyBlocks(b.id, depth + 1);
+    out.push({ object: "block", type: t, ...blk });
+  }
+  return out;
+}
+
 async function newBook(body: any) {
   const title = String(body.title ?? "").trim();
   if (!title) throw new Error("書名を入れてください");
   const properties: any = { Title: { title: rt(title) } };
   if (body.app) properties["Book App"] = { select: { name: String(body.app) } };
+  if (body.author) properties["著者"] = { rich_text: rt(String(body.author)) };
+  if (Number(body.year)) properties["出版年"] = { number: Number(body.year) };
+  if (body.withCover && /^https:\/\//.test(body.cover ?? "")) {
+    properties["Cover"] = { files: [{ name: "cover.jpg", type: "external", external: { url: String(body.cover) } }] };
+  }
   const parent = { type: "data_source_id", data_source_id: BOOK_DS() };
+
+  // あらすじ（紹介文があるときだけ）を Thoughts の前に置く
+  let summary = "";
+  try { summary = await makeSummary(title, String(body.description ?? "")); } catch (e) { console.error("summary", e); }
+  const head = summary ? [
+    { object: "block", type: "heading_1", heading_1: { rich_text: rt("あらすじ") } },
+    ...summary.split(/\n+/).filter((s) => s.trim()).map((s) => ({ object: "block", type: "paragraph", paragraph: { rich_text: rt(s.trim()) } })),
+    { object: "block", type: "divider", divider: {} },
+  ] : [];
+
   let page: any;
   try {
-    // いつものテンプレート（Thoughts / Points / Keyword…）で作る
-    page = await notion("pages", "POST", { parent, properties, template: { type: "default" } });
+    const blocks = [...head, ...(await copyBlocks(TEMPLATE_ID()))];
+    page = await notion("pages", "POST", { parent, properties, children: blocks.slice(0, 100) });
+    for (let i = 100; i < blocks.length; i += 100) await notion(`blocks/${page.id}/children`, "PATCH", { children: blocks.slice(i, i + 100) });
   } catch (e) {
-    console.error("template", e);
-    page = await notion("pages", "POST", {
-      parent, properties,
-      children: [
-        { object: "block", type: "heading_1", heading_1: { rich_text: rt("Thoughts") } },
-        { object: "block", type: "divider", divider: {} },
-        { object: "block", type: "heading_1", heading_1: { rich_text: rt("Points") } },
-        { object: "block", type: "divider", divider: {} },
-        { object: "block", type: "heading_1", heading_1: { rich_text: rt("Keyword") } },
-      ],
-    });
+    // テンプレートが読めないときは Notion のテンプレート機能に任せる（あらすじは最後に足す）
+    console.error("copy template", e);
+    try { page = await notion("pages", "POST", { parent, properties, template: { type: "default" } }); }
+    catch { page = await notion("pages", "POST", { parent, properties }); }
+    if (head.length) await notion(`blocks/${page.id}/children`, "PATCH", { children: head });
   }
-  return { book: { id: page.id, title, app: body.app ?? "", url: page.url } };
+  return { book: { id: page.id, title, app: body.app ?? "", url: page.url }, summary: !!summary };
 }
 
 async function children(id: string) {
@@ -267,6 +367,49 @@ const firstLine = (s: string) => s.split("\n").map((x) => x.trim()).find(Boolean
 async function questions(body: any) {
   const pageId = String(body.pageId ?? "");
   if (!pageId) throw new Error("本を選んでください");
+  const r = await readThoughts(pageId);
+  if (!r.questions.length) throw new Error("このページにThoughtsの設問（囲み）が見つかりませんでした");
+  return { questions: r.questions, points: r.points };
+}
+
+// キーワード：Points と感想から AI が選び、Keyword の欄に足す（すでにある語は足さない）
+async function keywords(body: any) {
+  const pageId = String(body.pageId ?? "");
+  if (!pageId) throw new Error("本を選んでください");
+  const r = await readThoughts(pageId);
+  const answers = r.questions.filter((q: any) => q.answer.trim()).map((q: any) => `Q. ${q.q}\nA. ${q.answer}`).join("\n");
+  if (!r.points.trim() && !answers) throw new Error("PointsかThoughtsに何か書いてからにしてください");
+  const ki = r.list.findIndex((b: any) => /^keywords?$/i.test(headingText(b) ?? ""));
+  let end = ki + 1;
+  while (ki >= 0 && end < r.list.length && r.list[end].type !== "divider" && headingText(r.list[end]) === null) end++;
+  const section = ki >= 0 ? r.list.slice(ki + 1, end) : [];
+  const existing = section.map((b: any) => plain(b[b.type]?.rich_text).trim()).filter(Boolean);
+
+  const text = await claude(`本人の読書メモから、この本『${body.book || ""}』を後で思い出すためのキーワードを選んでください。
+- 本人が大事だと感じたこと（Pointsの一節、💭の感想、Thoughtsの答え）を表す語を優先する
+- 3〜6個。1つ2〜12字程度の名詞・短い言葉。一般的すぎる語（「本」「人生」だけ等）は避ける
+- すでにある語（${existing.join("、") || "なし"}）と同じものは出さない
+- 1行に1つ、キーワードだけを出力する
+
+--- Points ---
+${r.points || "（なし）"}
+--- Thoughts ---
+${answers || "（なし）"}`, 400);
+  const kws = [...new Set(text.split("\n").map((s) => s.replace(/^\s*(?:[-・*•]|\d+[.)．])\s*/, "").trim()).filter((s) => s && s.length <= 30))]
+    .filter((k) => !existing.includes(k)).slice(0, 6);
+  if (!kws.length) return { keywords: [], note: "新しいキーワードは見つかりませんでした" };
+  const blocks = kws.map((k) => ({ object: "block", type: "bulleted_list_item", bulleted_list_item: { rich_text: rt(k) } }));
+  if (ki < 0) {
+    await notion(`blocks/${pageId}/children`, "PATCH", { children: [{ object: "block", type: "heading_1", heading_1: { rich_text: rt("Keyword") } }, ...blocks] });
+  } else {
+    for (const b of section) if (isEmptyItem(b)) await notion(`blocks/${b.id}`, "DELETE");
+    const kept = section.filter((b: any) => !isEmptyItem(b));
+    await notion(`blocks/${pageId}/children`, "PATCH", { children: blocks, after: kept.length ? kept[kept.length - 1].id : r.list[ki].id });
+  }
+  return { keywords: kws };
+}
+
+async function readThoughts(pageId: string) {
   const list = await children(pageId);
   const ti = list.findIndex((b) => /^thoughts$/i.test(headingText(b) ?? ""));
   const pi = list.findIndex((b) => /^points$/i.test(headingText(b) ?? ""));
@@ -304,8 +447,7 @@ async function questions(body: any) {
     }
     if (line) pts.push(line);
   }
-  if (!qs.length) throw new Error("このページにThoughtsの設問（囲み）が見つかりませんでした");
-  return { questions: qs, points: pts.join("\n").slice(0, 20000) };
+  return { list, questions: qs, points: pts.join("\n").slice(0, 20000) };
 }
 
 const ctx = (body: any) => `本: ${body.book || "（不明）"}
