@@ -690,7 +690,7 @@ function renderInfo() {
       ${others.map(x => `<button data-ia="score" data-v="${esc(x)}" class="${v.score === x ? "on" : ""}" style="font-size:13px">${esc(x)}</button>`).join("")}
       ${v.score ? `<button data-ia="score" data-v="" style="font-size:13px">なし</button>` : ""}</div>
     <label class="f">読み終えた日</label>
-    <div class="numrow"><input type="date" data-if="finish" value="${esc(v.finish)}" style="width:auto;flex:1"><button data-ia="today">今日</button>${v.finish ? `<button data-ia="noFinish">✕</button>` : ""}</div>
+    <div class="numrow"><input type="date" data-if="finish" value="${esc(v.finish)}" style="width:auto;flex:1"><button data-ia="today">今日</button><button data-ia="noFinish" style="${v.finish ? "" : "display:none"}">✕</button></div>
     <label class="f">Category</label>
     <div class="chips cats">${cats.map(c => `<button data-ia="cat" data-v="${esc(c)}" class="${v.categories.includes(c) ? "on" : ""}">${esc(c)}</button>`).join("")}
       ${!I.catsAll && o.category.length > cats.length ? `<button data-ia="allCats">すべて表示（${o.category.length}）</button>` : ""}</div>
@@ -708,10 +708,17 @@ function renderInfo() {
 $("infoBody").addEventListener("input", e => {
   const k = e.target.dataset.if; if (!k || !I) return;
   I.v[k] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
-  if (e.target.type === "checkbox" || e.target.type === "date") return renderInfo();
-  // 文字入力中は描き直さない（日本語の変換が二重になるため）。保存ボタンだけ更新
-  const n = infoChanged().length, b = $("infoSave"); b.disabled = !n; b.textContent = n ? `本の情報をNotionに保存（${n}項目）` : "変更はありません";
+  if (e.target.type === "checkbox") return renderInfo();
+  // 文字・日付の入力中は描き直さない（日本語の変換が二重になる／iPhoneの日付選びが閉じてしまうため）
+  infoMeta();
 });
+// 見出し横の要約・✕ボタン・保存ボタンだけを更新する
+function infoMeta() {
+  const v = I.v, n = infoChanged().length, b = $("infoSave");
+  b.disabled = !n; b.textContent = n ? `本の情報をNotionに保存（${n}項目）` : "変更はありません";
+  $("infoSum").textContent = [/^☆+$/.test(v.score) ? "★".repeat(v.score.length) : v.score, v.finish ? "読了 " + v.finish.replaceAll("-","/") : "読書中"].filter(Boolean).join("・") + (n ? "　● 未保存" : "");
+  const x = $("infoBody").querySelector("[data-ia=noFinish]"); if (x) x.style.display = v.finish ? "" : "none";
+}
 $("infoBody").addEventListener("change", async e => {
   if (e.target.id !== "infoFile" || !e.target.files[0] || !I) return;
   const f = e.target.files[0]; $("infoBody").querySelector(".covbtns").innerHTML = `<div class="busy"><div class="spin"></div>アップロード中…</div>`;
