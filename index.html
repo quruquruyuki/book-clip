@@ -91,6 +91,12 @@
   .draftbox .dt { color:var(--sub); font-size:12px; margin-bottom:4px; }
   .draftbox .row { display:flex; gap:14px; margin-top:6px; }
   .draftbox .row button { border:none; padding:0; color:var(--blue); font-size:13px; }
+  .book { flex:1; min-width:0; }
+  .clearbtn { flex:none; width:48px; border:none; background:var(--soft); border-radius:10px; font-size:16px; color:var(--sub); padding:0; }
+  .qwrap { position:relative; flex:1; min-width:0; }
+  .qwrap input { padding-right:38px; }
+  .qwrap input::-webkit-search-cancel-button { display:none; }
+  .qx { position:absolute; right:4px; top:50%; transform:translateY(-50%); border:none; padding:6px 8px; color:var(--sub); font-size:14px; }
   .cand { display:flex; gap:10px; align-items:center; width:100%; text-align:left; border:none; border-bottom:1px solid var(--line); border-radius:0; padding:10px 2px; background:none; }
   .cand img, .cand .noimg { width:40px; height:58px; object-fit:cover; border-radius:3px; flex:none; background:#e9e9e7; display:flex; align-items:center; justify-content:center; }
   .cand b { display:block; font-size:14px; font-weight:600; line-height:1.4; }
@@ -130,7 +136,10 @@
 </main></section>
 
 <section id="home" class="hidden"><main>
-  <button class="book" id="bookBtn"><span>📖</span><b id="bookName">本を選ぶ</b><small id="bookApp"></small><span>›</span></button>
+  <div style="display:flex;gap:6px;align-items:stretch">
+    <button class="book" id="bookBtn"><span>📖</span><b id="bookName">本を選ぶ</b><small id="bookApp"></small><span>›</span></button>
+    <button class="clearbtn hidden" id="bookClear" aria-label="本の選択を外す">✕</button>
+  </div>
 
   <div class="tabs"><button class="on" data-tab="clip">🎧 クリップ</button><button data-tab="thoughts">✍️ 感想文</button></div>
 
@@ -175,7 +184,7 @@
   <div class="dbody">
     <button id="newToggle" style="width:100%;padding:11px">＋ 新しい本を追加</button>
     <div id="newForm" class="hidden" style="background:var(--soft);border-radius:10px;padding:12px;margin-top:8px">
-      <div style="display:flex;gap:8px"><input id="newQ" placeholder="書名の一部で探す" type="search"><button id="newSearch" style="white-space:nowrap">検索</button></div>
+      <div style="display:flex;gap:8px"><div class="qwrap"><input id="newQ" placeholder="書名の一部で探す" type="search"><button class="qx" data-for="newQ" aria-label="消す">✕</button></div><button id="newSearch" style="white-space:nowrap">検索</button></div>
       <div id="newResults"></div>
       <button id="newManual" class="linkbtn" style="margin-top:8px">見つからないので手入力する</button>
       <div id="newSel" class="hidden" style="margin-top:10px">
@@ -196,7 +205,7 @@
         <button class="primary" id="newBtn" style="width:100%;margin-top:10px">追加して選ぶ</button>
       </div>
     </div>
-    <input id="bookQ" placeholder="書名で探す" type="search" style="margin-top:10px">
+    <div class="qwrap" style="margin-top:10px"><input id="bookQ" placeholder="Book Listから書名で探す" type="search"><button class="qx" data-for="bookQ" aria-label="消す">✕</button></div>
     <div class="blist" id="bookList"><p class="hint">読み込み中…</p></div>
   </div>
 </dialog>
@@ -484,7 +493,16 @@ function renderDone() {
 }
 
 // ===== 本を選ぶ =====
-function renderBook() { $("bookName").textContent = book ? book.title : "本を選ぶ"; $("bookApp").textContent = book?.app || ""; }
+function renderBook() { $("bookName").textContent = book ? book.title : "本を選ぶ"; $("bookApp").textContent = book?.app || ""; $("bookClear").classList.toggle("hidden", !book); }
+$("bookClear").onclick = () => {
+  if (S) return toast("聞き取りを止めてから外してください");
+  book = null; LS.set("book", null); renderBook(); T = null; renderThoughts();
+};
+// 検索欄の ✕：中身を消す（Book Listの検索は一覧も戻す）
+document.querySelectorAll(".qx").forEach(b => b.onclick = () => {
+  const inp = $(b.dataset.for); inp.value = ""; inp.focus();
+  if (b.dataset.for === "bookQ") loadBooks();
+});
 let books = [], qTimer;
 async function loadBooks(q="") {
   $("bookList").innerHTML = `<p class="hint">読み込み中…</p>`;
