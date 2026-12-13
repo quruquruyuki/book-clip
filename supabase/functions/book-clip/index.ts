@@ -151,6 +151,14 @@ const coverUrl = (f: any) => f?.type === "external" ? f.external?.url : f?.file?
 async function bookInfo(body: any) {
   const [p, ds] = await Promise.all([notion(`pages/${body.pageId}`, "GET"), notion(`data_sources/${BOOK_DS()}`, "GET")]);
   const pr = p.properties ?? {}, sc = ds.properties ?? {};
+  // 以前このアプリが外部リンクで入れた表紙（ファイル表示になっている）を、画像としてアップロードし直す
+  const f0 = pr.Cover?.files?.[0];
+  if (f0?.type === "external" && pr.Cover.files.length === 1 && !/\.(jpe?g|png|gif|webp)(\?|$)/i.test(f0.external?.url ?? "")) {
+    try {
+      const np = await notion(`pages/${body.pageId}`, "PATCH", { properties: { Cover: { files: await coverFiles(f0.external.url) } } });
+      pr.Cover = np.properties?.Cover ?? pr.Cover;
+    } catch (e) { console.error("cover fix", e); }
+  }
   const opts = (k: string) => (sc[k]?.select?.options ?? sc[k]?.multi_select?.options ?? []).map((o: any) => o.name);
   return {
     info: {
@@ -174,22 +182,39 @@ async function updateBook(body: any) {
   if ("categories" in v) properties.Category = { multi_select: (v.categories ?? []).map((n: string) => ({ name: String(n) })) };
   if ("finish" in v) properties["Finish Day"] = { date: /^\d{4}-\d{2}-\d{2}$/.test(String(v.finish)) ? { start: String(v.finish) } : null };
   if ("pause" in v) properties.pause = { checkbox: !!v.pause };
-  if ("coverUrl" in v) properties.Cover = { files: /^https:\/\//.test(String(v.coverUrl)) ? [{ name: "cover.jpg", type: "external", external: { url: String(v.coverUrl) } }] : [] };
+  if ("coverUrl" in v) properties.Cover = { files: /^https:\/\//.test(String(v.coverUrl)) ? await coverFiles(String(v.coverUrl)) : [] };
   if (!Object.keys(properties).length) return { ok: true };
   await notion(`pages/${body.pageId}`, "PATCH", { properties });
   return { ok: true };
+}
+// 画像を Notion にアップロードする（外部リンクのままだと Notion が画像と見なさず「cover.jpg」のファイル表示になるため）
+async function uploadImage(file: Blob): Promise<string> {
+  const type = file.type && file.type.startsWith("image/") ? file.type : "image/jpeg";
+  const ext = type.includes("png") ? "png" : type.includes("webp") ? "webp" : type.includes("gif") ? "gif" : "jpg";
+  const up = await notion("file_uploads", "POST", { filename: `cover.${ext}`, content_type: type });
+  const fd = new FormData(); fd.append("file", new Blob([await file.arrayBuffer()], { type }), `cover.${ext}`);
+  const r = await fetch(`https://api.notion.com/v1/file_uploads/${up.id}/send`, {
+    method: "POST", headers: { Authorization: `Bearer ${env("NOTION_API_KEY", "NOTION_TOKEN")}`, "Notion-Version": "2025-09-03" }, body: fd,
+  });
+  if (!r.ok) throw new Error("Notion: 画像を送れませんでした（" + ((await r.json().catch(() => ({}))).message ?? r.status) + "）");
+  return up.id;
+}
+// ネット上の表紙画像を取ってきて、Notion の Cover 用の値にする
+async function coverFiles(url: string) {
+  const r = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 book-clip" } });
+  const ct = r.headers.get("content-type") ?? "";
+  if (!r.ok || !ct.startsWith("image/")) throw new Error("表紙画像を取ってこられませんでした");
+  const blob = await r.blob();
+  if (blob.size < 200) throw new Error("表紙画像が空でした");
+  const id = await uploadImage(new Blob([await blob.arrayBuffer()], { type: ct }));
+  return [{ type: "file_upload", file_upload: { id }, name: "cover." + (ct.includes("png") ? "png" : "jpg") }];
 }
 // iPhoneで選んだ写真を Notion にアップロードして Cover に入れる
 async function uploadCover(form: FormData) {
   const pageId = String(form.get("pageId") ?? ""), file = form.get("file") as File | null;
   if (!pageId || !file) throw new Error("写真がありません");
-  const up = await notion("file_uploads", "POST", { filename: "cover.jpg", content_type: file.type || "image/jpeg" });
-  const fd = new FormData(); fd.append("file", file, "cover.jpg");
-  const r = await fetch(`https://api.notion.com/v1/file_uploads/${up.id}/send`, {
-    method: "POST", headers: { Authorization: `Bearer ${env("NOTION_API_KEY", "NOTION_TOKEN")}`, "Notion-Version": "2025-09-03" }, body: fd,
-  });
-  if (!r.ok) throw new Error("Notion: 写真を送れませんでした（" + ((await r.json().catch(() => ({}))).message ?? r.status) + "）");
-  const p = await notion(`pages/${pageId}`, "PATCH", { properties: { Cover: { files: [{ type: "file_upload", file_upload: { id: up.id }, name: "cover.jpg" }] } } });
+  const id = await uploadImage(file);
+  const p = await notion(`pages/${pageId}`, "PATCH", { properties: { Cover: { files: [{ type: "file_upload", file_upload: { id }, name: "cover.jpg" }] } } });
   return { cover: coverUrl(p.properties?.Cover?.files?.[0]) };
 }
 
@@ -300,7 +325,7 @@ async function newBook(body: any) {
   if (Number(body.year)) properties["出版年"] = { number: Number(body.year) };
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(body.finishDay ?? ""))) properties["Finish Day"] = { date: { start: String(body.finishDay) } };
   if (body.withCover && /^https:\/\//.test(body.cover ?? "")) {
-    properties["Cover"] = { files: [{ name: "cover.jpg", type: "external", external: { url: String(body.cover) } }] };
+    try { properties["Cover"] = { files: await coverFiles(String(body.cover)) }; } catch (e) { console.error("cover", e); }
   }
   const parent = { type: "data_source_id", data_source_id: BOOK_DS() };
 
