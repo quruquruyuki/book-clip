@@ -101,6 +101,26 @@
   .cand img, .cand .noimg { width:40px; height:58px; object-fit:cover; border-radius:3px; flex:none; background:#e9e9e7; display:flex; align-items:center; justify-content:center; }
   .cand b { display:block; font-size:14px; font-weight:600; line-height:1.4; }
   .cand small { color:var(--sub); font-size:12px; }
+  .infobox { border:1px solid var(--line); border-radius:12px; margin-bottom:12px; }
+  .infobox > summary { padding:12px 14px; font-weight:600; font-size:15px; cursor:pointer; list-style:none; display:flex; align-items:center; gap:6px; }
+  .infobox > summary::after { content:"›"; margin-left:auto; color:var(--sub); transition:transform .2s; }
+  .infobox[open] > summary::after { transform:rotate(90deg); }
+  .infobox .ibody { padding:0 14px 14px; }
+  .infobox label.f { display:block; font-size:12px; color:var(--sub); margin:12px 0 4px; }
+  .infobox .covrow { display:flex; gap:12px; align-items:flex-start; }
+  .infobox .covimg { width:72px; height:104px; object-fit:cover; border-radius:4px; background:#e9e9e7; flex:none; display:flex; align-items:center; justify-content:center; font-size:28px; }
+  .infobox .covbtns { display:flex; flex-direction:column; gap:6px; flex:1; }
+  .infobox .covbtns button, .infobox .covbtns label.btn { padding:8px; font-size:14px; text-align:center; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chips button { padding:6px 10px; font-size:13px; border-radius:16px; }
+  .chips button.on { background:var(--fg); color:#fff; border-color:transparent; }
+  .chips.cats { max-height:170px; overflow-y:auto; }
+  .stars button { font-size:20px; padding:4px 8px; }
+  .covpick { display:flex; gap:8px; overflow-x:auto; margin-top:8px; }
+  .covpick img { width:56px; height:80px; object-fit:cover; border-radius:3px; cursor:pointer; border:2px solid transparent; }
+  .numrow { display:flex; gap:6px; align-items:center; }
+  .numrow input { width:80px; text-align:center; }
+  .numrow button { padding:6px 12px; }
   .kwbox { margin-top:18px; padding:14px; border:1px dashed var(--line); border-radius:12px; }
   .kws { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
   .kws span { background:var(--soft); border-radius:12px; padding:3px 10px; font-size:13px; }
@@ -146,6 +166,10 @@
   <div class="tabs"><button class="on" data-tab="clip">🎧 クリップ</button><button data-tab="thoughts">✍️ 感想文</button></div>
 
   <div id="tabThoughts" class="hidden">
+    <details class="infobox hidden" id="infoBox">
+      <summary><span style="white-space:nowrap">📋 本の情報</span> <small class="hint" id="infoSum" style="font-weight:400"></small></summary>
+      <div class="ibody" id="infoBody"><div class="busy"><div class="spin"></div>読み込み中…</div></div>
+    </details>
     <div class="tlead"><span class="hint" id="tStatus">本を選ぶと、Notionの設問を読み込みます</span><button id="tReload" class="linkbtn">Notionから読み直す</button></div>
     <div id="qList"></div>
     <div class="kwbox" id="kwBox">
@@ -544,7 +568,7 @@ function renderDone() {
 function renderBook() { $("bookName").textContent = book ? book.title : "本を選ぶ"; $("bookApp").textContent = book?.app || ""; $("bookClear").classList.toggle("hidden", !book); }
 $("bookClear").onclick = () => {
   if (S) return toast("聞き取りを止めてから外してください");
-  book = null; LS.set("book", null); renderBook(); T = null; renderThoughts();
+  book = null; LS.set("book", null); renderBook(); T = null; I = null; loadInfo(); renderThoughts();
 };
 // 検索欄の ✕：中身を消す（Book Listの検索は一覧も戻す）
 document.querySelectorAll(".qx").forEach(b => b.onclick = () => {
@@ -575,7 +599,7 @@ function renderBooks() {
 function selectBook(b) {
   if (book && b.id !== book.id && clips.some(c => c.status === "ok")) toast("未保存のクリップは、切り替えた本に保存されます", 5000);
   book = b; LS.set("book", b); renderBook();
-  T = null; if (tab === "thoughts") loadQuestions(); else renderThoughts();
+  T = null; I = null; if (tab === "thoughts") { loadInfo(); loadQuestions(); } else renderThoughts();
 }
 $("bookBtn").onclick = () => { $("bookDlg").showModal(); $("bookQ").value = ""; $("newForm").classList.add("hidden"); $("newToggle").classList.remove("hidden"); loadBooks(); };
 // ----- 新しい本：検索して選ぶ -----
@@ -627,6 +651,126 @@ $("newBtn").onclick = async () => {
   finally { $("newBtn").disabled = false; $("newBtn").textContent = "追加して選ぶ"; }
 };
 
+// ===== 本の情報（Book Listの項目をアプリから直す。AIは使わない） =====
+let I = null; // { bookId, v:{...}, orig:{...}, opts, catsAll }
+const INFO_KEYS = ["title","author","year","app","score","categories","finish","count","pause","coverUrl"];
+const infoChanged = () => I ? INFO_KEYS.filter(k => k in I.v && JSON.stringify(I.v[k]) !== JSON.stringify(I.orig[k])) : [];
+async function loadInfo() {
+  $("infoBox").classList.toggle("hidden", !book);
+  if (!book) { I = null; return; }
+  if (I?.bookId === book.id) return renderInfo();
+  I = null; $("infoSum").textContent = ""; $("infoBody").innerHTML = `<div class="busy"><div class="spin"></div>読み込み中…</div>`;
+  try {
+    const d = await api({ action:"bookInfo", pageId:book.id });
+    const v = { ...d.info, year: d.info.year === "" ? "" : String(d.info.year), count: d.info.count === "" ? "" : String(d.info.count), coverUrl: d.info.cover };
+    I = { bookId:book.id, v, orig: JSON.parse(JSON.stringify(v)), opts:d.options, catsAll:false, picks:null };
+  } catch (e) { $("infoBody").innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  renderInfo();
+}
+function renderInfo() {
+  if (!I) return;
+  const v = I.v, o = I.opts, n = infoChanged().length;
+  $("infoSum").textContent = [/^☆+$/.test(v.score) ? "★".repeat(v.score.length) : v.score, v.finish ? "読了 " + v.finish.replaceAll("-","/") : "読書中"].filter(Boolean).join("・") + (n ? "　● 未保存" : "");
+  const stars = o.score.filter(x => /^☆+$/.test(x)), others = o.score.filter(x => !/^☆+$/.test(x));
+  const sc = /^☆+$/.test(v.score) ? v.score.length : 0;
+  const cats = I.catsAll ? o.category : [...v.categories, ...o.category.filter(c => !v.categories.includes(c))].slice(0, Math.max(12, v.categories.length));
+  $("infoBody").innerHTML = `
+    <label class="f">カバー</label>
+    <div class="covrow">
+      ${v.coverUrl ? `<img class="covimg" src="${esc(v.coverUrl)}" alt="" onerror="this.outerHTML='<div class=covimg>📕</div>'">` : `<div class="covimg">📕</div>`}
+      <div class="covbtns">
+        <label class="btn" style="border:1px solid var(--line);border-radius:10px;cursor:pointer">📷 写真から選ぶ<input type="file" accept="image/*" id="infoFile" hidden></label>
+        <button data-ia="findCover">🔍 表紙を探す</button>
+        ${v.coverUrl ? `<button data-ia="noCover">カバーを外す</button>` : ""}
+      </div>
+    </div>
+    ${I.picks ? `<div class="covpick">${I.picks.length ? I.picks.map((u,i) => `<img src="${esc(u)}" data-pick="${i}" alt="">`).join("") : `<span class="hint">表紙が見つかりませんでした</span>`}</div>` : ""}
+    <label class="f">評価</label>
+    <div class="chips stars">${stars.map((x,i) => `<button data-ia="star" data-v="${esc(x)}" aria-label="${i+1}">${i < sc ? "★" : "☆"}</button>`).join("")}
+      ${others.map(x => `<button data-ia="score" data-v="${esc(x)}" class="${v.score === x ? "on" : ""}" style="font-size:13px">${esc(x)}</button>`).join("")}
+      ${v.score ? `<button data-ia="score" data-v="" style="font-size:13px">なし</button>` : ""}</div>
+    <label class="f">読み終えた日</label>
+    <div class="numrow"><input type="date" data-if="finish" value="${esc(v.finish)}" style="width:auto;flex:1"><button data-ia="today">今日</button>${v.finish ? `<button data-ia="noFinish">✕</button>` : ""}</div>
+    <label class="f">Category</label>
+    <div class="chips cats">${cats.map(c => `<button data-ia="cat" data-v="${esc(c)}" class="${v.categories.includes(c) ? "on" : ""}">${esc(c)}</button>`).join("")}
+      ${!I.catsAll && o.category.length > cats.length ? `<button data-ia="allCats">すべて表示（${o.category.length}）</button>` : ""}</div>
+    <label class="f">Book App</label>
+    <div class="chips">${o.app.map(a => `<button data-ia="app" data-v="${esc(a)}" class="${v.app === a ? "on" : ""}">${esc(a)}</button>`).join("")}</div>
+    <label class="f">書名</label><input data-if="title" value="${esc(v.title)}">
+    <label class="f">著者</label><input data-if="author" value="${esc(v.author)}">
+    <div style="display:flex;gap:16px">
+      <div><label class="f">出版年</label><input data-if="year" inputmode="numeric" value="${esc(v.year)}" style="width:100px"></div>
+      <div><label class="f">回数</label><div class="numrow"><button data-ia="cnt" data-v="-1">−</button><input data-if="count" inputmode="numeric" value="${esc(v.count)}"><button data-ia="cnt" data-v="1">＋</button></div></div>
+    </div>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:14px;font-size:15px"><input type="checkbox" data-if="pause" ${v.pause ? "checked" : ""} style="width:auto"> pause（中断中）</label>
+    <button id="infoSave" class="primary" style="width:100%;margin-top:14px" ${n ? "" : "disabled"}>${n ? `本の情報をNotionに保存（${n}項目）` : "変更はありません"}</button>`;
+}
+$("infoBody").addEventListener("input", e => {
+  const k = e.target.dataset.if; if (!k || !I) return;
+  I.v[k] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
+  if (e.target.type === "checkbox" || e.target.type === "date") return renderInfo();
+  // 文字入力中は描き直さない（日本語の変換が二重になるため）。保存ボタンだけ更新
+  const n = infoChanged().length, b = $("infoSave"); b.disabled = !n; b.textContent = n ? `本の情報をNotionに保存（${n}項目）` : "変更はありません";
+});
+$("infoBody").addEventListener("change", async e => {
+  if (e.target.id !== "infoFile" || !e.target.files[0] || !I) return;
+  const f = e.target.files[0]; $("infoBody").querySelector(".covbtns").innerHTML = `<div class="busy"><div class="spin"></div>アップロード中…</div>`;
+  try {
+    const blob = await shrinkImage(f, 900);
+    const fd = new FormData(); fd.append("action","uploadCover"); fd.append("pageId", I.bookId); fd.append("file", blob, "cover.jpg");
+    const d = await api(fd);
+    const local = URL.createObjectURL(blob);
+    I.v.coverUrl = local; I.orig.coverUrl = local; I.picks = null; toast("カバーを入れました");
+  } catch (err) { toast(err.message, 5000); }
+  renderInfo();
+});
+// 写真は長い辺を max px に縮めて JPEG にする（通信を軽くする）
+function shrinkImage(file, max) {
+  return new Promise((ok, ng) => {
+    const img = new Image(); img.onload = () => {
+      const r = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement("canvas");
+      c.width = Math.round(img.width * r); c.height = Math.round(img.height * r);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src);
+      c.toBlob(b => b ? ok(b) : ng(new Error("写真を読み込めませんでした")), "image/jpeg", 0.85);
+    };
+    img.onerror = () => ng(new Error("写真を読み込めませんでした")); img.src = URL.createObjectURL(file);
+  });
+}
+$("infoBody").addEventListener("click", async e => {
+  const pk = e.target.closest("[data-pick]");
+  if (pk && I) { I.v.coverUrl = I.picks[+pk.dataset.pick]; I.picks = null; return renderInfo(); }
+  const b = e.target.closest("[data-ia]"); if (!b || !I) return;
+  const a = b.dataset.ia, v = I.v;
+  if (a === "star") v.score = v.score === b.dataset.v ? "" : b.dataset.v;
+  else if (a === "score") v.score = b.dataset.v;
+  else if (a === "cat") v.categories = v.categories.includes(b.dataset.v) ? v.categories.filter(c => c !== b.dataset.v) : [...v.categories, b.dataset.v];
+  else if (a === "allCats") I.catsAll = true;
+  else if (a === "app") v.app = v.app === b.dataset.v ? "" : b.dataset.v;
+  else if (a === "today") v.finish = today();
+  else if (a === "noFinish") v.finish = "";
+  else if (a === "cnt") v.count = String(Math.max(0, (Number(v.count) || 0) + Number(b.dataset.v)));
+  else if (a === "noCover") { v.coverUrl = ""; I.picks = null; }
+  else if (a === "findCover") {
+    b.disabled = true; b.textContent = "探しています…";
+    try { const { items } = await api({ action:"searchBooks", q:v.title }); I.picks = [...new Set(items.map(x => x.cover).filter(Boolean))].slice(0, 10); }
+    catch (err) { toast(err.message, 5000); }
+  }
+  renderInfo();
+});
+$("infoBody").addEventListener("click", async e => {
+  if (e.target.id !== "infoSave" || !I) return;
+  const keys = infoChanged(); if (!keys.length) return;
+  const info = {}; for (const k of keys) info[k] = I.v[k];
+  e.target.disabled = true; e.target.textContent = "保存中…";
+  try {
+    await api({ action:"updateBook", pageId:I.bookId, info });
+    I.orig = JSON.parse(JSON.stringify(I.v));
+    if (book && book.id === I.bookId) { book = { ...book, title:I.v.title, app:I.v.app, score:I.v.score, finish:I.v.finish }; LS.set("book", book); renderBook(); }
+    toast("本の情報をNotionに保存しました");
+  } catch (err) { toast(err.message, 5000); }
+  renderInfo();
+});
+
 // ===== 感想文（Notionの設問に答える） =====
 let tab = "clip", T = null; // T: { bookId, qs:[{id,q,orig,text,icon,hints,draft,busy}], points }
 const ansKey = () => "ans_" + (book?.id || "");
@@ -635,6 +779,7 @@ function switchTab(t) {
   document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
   $("tabClip").classList.toggle("hidden", t !== "clip"); $("tabThoughts").classList.toggle("hidden", t !== "thoughts");
   $("saveBtn").classList.toggle("hidden", t !== "clip"); $("tSaveBtn").classList.toggle("hidden", t !== "thoughts"); renderCost();
+  if (t === "thoughts") loadInfo();
   if (t === "thoughts" && (!T || T.bookId !== book?.id)) loadQuestions(); else renderThoughts();
 }
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {

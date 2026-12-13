@@ -1,5 +1,5 @@
 // オーディオブックのクリップ用 Supabase Edge Function
-// action: books（Book Listの本一覧） / searchBooks（本を探す） / newBook（本を追加・あらすじ） / transcribe（文字起こし＋整える）
+// action: books（Book Listの本一覧） / bookInfo・updateBook・uploadCover（本の情報を直す） / searchBooks（本を探す） / newBook（本を追加・あらすじ） / transcribe（文字起こし＋整える）
 //         save（Pointsに追記） / questions・hint・draft・saveAnswers（感想文） / keywords（Keywordを足す）
 // 使うシークレット: ALLOWED_EMAIL, OPENAI_API_KEY, ANTHROPIC_API_KEY, NOTION_API_KEY
 // Book List のデータソースIDは秘密情報ではないので直接書いている（BOOK_DATA_SOURCE_ID で上書き可）
@@ -78,6 +78,7 @@ Deno.serve(async (req) => {
     if (ct.includes("multipart/form-data")) {
       const form = await req.formData();
       if (form.get("action") === "transcribe") return json(await transcribe(form));
+      if (form.get("action") === "uploadCover") return json(await uploadCover(form));
       return json({ error: "不明な処理" }, 400);
     }
     const body = await req.json();
@@ -91,6 +92,8 @@ Deno.serve(async (req) => {
     if (body.action === "saveAnswers") return json(await saveAnswers(body));
     if (body.action === "searchBooks") return json(await searchBooks(body));
     if (body.action === "keywords") return json(await keywords(body));
+    if (body.action === "bookInfo") return json(await bookInfo(body));
+    if (body.action === "updateBook") return json(await updateBook(body));
     return json({ error: "不明な処理" }, 400);
   } catch (e) {
     console.error(e);
@@ -141,6 +144,53 @@ async function books(body: any) {
       edited: p.last_edited_time,
     })).filter((b: any) => b.title),
   };
+}
+
+// ---------- 本の情報（Book Listの項目）を読む・直す。AIは使わないので無料 ----------
+const coverUrl = (f: any) => f?.type === "external" ? f.external?.url : f?.file?.url ?? "";
+async function bookInfo(body: any) {
+  const [p, ds] = await Promise.all([notion(`pages/${body.pageId}`, "GET"), notion(`data_sources/${BOOK_DS()}`, "GET")]);
+  const pr = p.properties ?? {}, sc = ds.properties ?? {};
+  const opts = (k: string) => (sc[k]?.select?.options ?? sc[k]?.multi_select?.options ?? []).map((o: any) => o.name);
+  return {
+    info: {
+      title: plain(pr.Title?.title), author: plain(pr["著者"]?.rich_text), year: pr["出版年"]?.number ?? "",
+      app: pr["Book App"]?.select?.name ?? "", score: pr.Score?.select?.name ?? "",
+      categories: (pr.Category?.multi_select ?? []).map((o: any) => o.name),
+      finish: pr["Finish Day"]?.date?.start?.slice(0, 10) ?? "", count: pr["回数"]?.number ?? "",
+      pause: !!pr.pause?.checkbox, cover: coverUrl(pr.Cover?.files?.[0]), url: p.url,
+    },
+    options: { app: opts("Book App"), score: opts("Score"), category: opts("Category") },
+  };
+}
+async function updateBook(body: any) {
+  const v = body.info ?? {}, properties: any = {};
+  if ("title" in v) { const t = String(v.title).trim(); if (!t) throw new Error("書名は空にできません"); properties.Title = { title: rt(t) }; }
+  if ("author" in v) properties["著者"] = { rich_text: String(v.author).trim() ? rt(String(v.author).trim()) : [] };
+  if ("year" in v) properties["出版年"] = { number: Number(v.year) || null };
+  if ("count" in v) properties["回数"] = { number: v.count === "" || v.count == null ? null : Number(v.count) };
+  if ("app" in v) properties["Book App"] = { select: v.app ? { name: String(v.app) } : null };
+  if ("score" in v) properties.Score = { select: v.score ? { name: String(v.score) } : null };
+  if ("categories" in v) properties.Category = { multi_select: (v.categories ?? []).map((n: string) => ({ name: String(n) })) };
+  if ("finish" in v) properties["Finish Day"] = { date: /^\d{4}-\d{2}-\d{2}$/.test(String(v.finish)) ? { start: String(v.finish) } : null };
+  if ("pause" in v) properties.pause = { checkbox: !!v.pause };
+  if ("coverUrl" in v) properties.Cover = { files: /^https:\/\//.test(String(v.coverUrl)) ? [{ name: "cover.jpg", type: "external", external: { url: String(v.coverUrl) } }] : [] };
+  if (!Object.keys(properties).length) return { ok: true };
+  await notion(`pages/${body.pageId}`, "PATCH", { properties });
+  return { ok: true };
+}
+// iPhoneで選んだ写真を Notion にアップロードして Cover に入れる
+async function uploadCover(form: FormData) {
+  const pageId = String(form.get("pageId") ?? ""), file = form.get("file") as File | null;
+  if (!pageId || !file) throw new Error("写真がありません");
+  const up = await notion("file_uploads", "POST", { filename: "cover.jpg", content_type: file.type || "image/jpeg" });
+  const fd = new FormData(); fd.append("file", file, "cover.jpg");
+  const r = await fetch(`https://api.notion.com/v1/file_uploads/${up.id}/send`, {
+    method: "POST", headers: { Authorization: `Bearer ${env("NOTION_API_KEY", "NOTION_TOKEN")}`, "Notion-Version": "2025-09-03" }, body: fd,
+  });
+  if (!r.ok) throw new Error("Notion: 写真を送れませんでした（" + ((await r.json().catch(() => ({}))).message ?? r.status) + "）");
+  const p = await notion(`pages/${pageId}`, "PATCH", { properties: { Cover: { files: [{ type: "file_upload", file_upload: { id: up.id }, name: "cover.jpg" }] } } });
+  return { cover: coverUrl(p.properties?.Cover?.files?.[0]) };
 }
 
 // ---------- 本を探す（Googleブックス → 国立国会図書館の順） ----------
