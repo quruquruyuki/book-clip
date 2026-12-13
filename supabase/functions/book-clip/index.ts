@@ -149,11 +149,11 @@ async function searchBooks(body: any) {
     const tag = (s: string, t: string) => unesc((s.match(new RegExp(`<${t}(?:\\s[^>]*)?>([\\s\\S]*?)</${t}>`)) ?? [])[1] ?? "");
     for (const param of ["title", "any"]) {
       try {
-        const r = await fetch(`https://ndlsearch.ndl.go.jp/api/opensearch?${param}=${encodeURIComponent(q)}&cnt=15&mediatype=1`, { headers: { "User-Agent": "book-clip/1.0" } });
+        const r = await fetch(`https://ndlsearch.ndl.go.jp/api/opensearch?${param}=${encodeURIComponent(q)}&cnt=15`, { headers: { "User-Agent": "book-clip/1.0" } });
         const xml = await r.text();
         if (!r.ok) { console.error("ndl", param, r.status, xml.slice(0, 200)); continue; }
         const parts = xml.split(/<item(?:\s[^>]*)?>/).slice(1);
-        console.log("ndl", param, "items", parts.length);
+        console.log("ndl", param, "items", parts.length, parts.length ? "" : xml.slice(0, 400));
         for (const it of parts) {
           const isbn = (it.match(/<dc:identifier[^>]*ISBN[^>]*>([^<]+)</) ?? [])[1]?.replace(/-/g, "") ?? "";
           const author = (tag(it, "author") || tag(it, "dc:creator")).replace(/\s*\[?著\]?$/, "");
