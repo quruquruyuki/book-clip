@@ -499,27 +499,27 @@ async function keywords(body: any) {
   const pageId = String(body.pageId ?? "");
   if (!pageId) throw new Error("本を選んでください");
   const r = await readThoughts(pageId);
-  const answers = r.questions.filter((q: any) => q.answer.trim()).map((q: any) => `Q. ${q.q}\nA. ${q.answer}`).join("\n");
-  if (!r.points.trim() && !answers) throw new Error("PointsかThoughtsに何か書いてからにしてください");
+  if (!r.points.trim()) throw new Error("Pointsにクリップを保存してからにしてください");
   const ki = r.list.findIndex((b: any) => /^keywords?$/i.test(headingText(b) ?? ""));
   let end = ki + 1;
   while (ki >= 0 && end < r.list.length && r.list[end].type !== "divider" && headingText(r.list[end]) === null) end++;
   const section = ki >= 0 ? r.list.slice(ki + 1, end) : [];
   const existing = section.map((b: any) => plain(b[b.type]?.rich_text).trim()).filter(Boolean);
 
+  // キーワードは Points（本の一節と💭の感想）だけから選ぶ。Thoughts（感想文）は使わない
   const cost: Cost = { usd: 0 };
-  const text = await claude(`本人の読書メモから、この本『${body.book || ""}』を後で思い出すためのキーワードを選んでください。
-- 本人が大事だと感じたこと（Pointsの一節、💭の感想、Thoughtsの答え）を表す語を優先する
-- 3〜6個。1つ2〜12字程度の名詞・短い言葉。一般的すぎる語（「本」「人生」だけ等）は避ける
+  const text = await claude(`本『${body.book || ""}』の読書メモ（Points）から、この本の核心を表す本当に大事なキーワードだけを選んでください。
+- 材料は下のPointsだけ。そこに出てくる語・概念から選ぶ
+- 1〜3個。名詞の単語（例：「仮説思考」「意思決定」）。2〜10字。文や言い回し（「〜を乗り越える」など）にしない
+- 一般的すぎる語（「本」「人生」「仕事」等）は避ける
 - すでにある語（${existing.join("、") || "なし"}）と同じものは出さない
+- 本当に大事な語がなければ出さなくてよい
 - 1行に1つ、キーワードだけを出力する
 
 --- Points ---
-${r.points || "（なし）"}
---- Thoughts ---
-${answers || "（なし）"}`, 400, cost);
+${r.points}`, 200, cost);
   const kws = [...new Set(text.split("\n").map((s) => s.replace(/^\s*(?:[-・*•]|\d+[.)．])\s*/, "").trim()).filter((s) => s && s.length <= 30))]
-    .filter((k) => !existing.includes(k)).slice(0, 6);
+    .filter((k) => k.length <= 15 && !existing.includes(k)).slice(0, 3);
   if (!kws.length) return { keywords: [], note: "新しいキーワードは見つかりませんでした", yen: await toYen(cost.usd) };
   const blocks = kws.map((k) => ({ object: "block", type: "bulleted_list_item", bulleted_list_item: { rich_text: rt(k) } }));
   if (ki < 0) {
