@@ -25,13 +25,36 @@ async function setting(key: string, fallback: string): Promise<string> {
     const map: Record<string, unknown> = {};
     try {
       const k = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-      const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/rest/v1/app_settings?select=key,value&app=eq.book-clip`, { headers: { apikey: k, Authorization: `Bearer ${k}` } });
-      if (r.ok) for (const row of await r.json()) map[row.key] = row.value;
+      const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/rest/v1/app_settings?select=app,key,value&app=in.(global,book-clip)`, { headers: { apikey: k, Authorization: `Bearer ${k}` } });
+      if (r.ok) for (const row of await r.json()) map[row.app === "global" ? `global.${row.key}` : row.key] = row.value;
     } catch (e) { console.error("app_settings", e); }
     settingsCache = { at: Date.now(), map };
   }
   const v = settingsCache.map[key];
   return typeof v === "string" && v.trim() ? v.trim() : fallback;
+}
+
+// ── 料金（共通設定の料金表 global.prices と為替 global.usd_jpy を使う。USD／100万トークン） ──
+const PRICE_FALLBACK: Record<string, any> = {
+  "gpt-4o-transcribe": { ain: 6, in: 2.5, out: 10 }, "gpt-4o-mini-transcribe": { ain: 3, in: 1.25, out: 5 },
+  "claude-sonnet-5-5": { in: 2, out: 10 }, "claude-haiku-5-5": { in: 0.1, out: 0.5 }, "claude-opus-5-5": { in: 4, out: 20 },
+};
+type Cost = { usd: number };
+async function priceOf(model: string) {
+  await setting("_", "");
+  const p = settingsCache?.map["global.prices"] as Record<string, any> | undefined;
+  return { p: p?.[model] ?? PRICE_FALLBACK[model], perMin: p?.[`${model}_per_min`] };
+}
+async function addCost(cost: Cost | undefined, model: string, tin: number, tout: number, ain = 0, sec = 0) {
+  if (!cost) return;
+  const { p, perMin } = await priceOf(model);
+  if (typeof perMin === "number" && sec) cost.usd += (sec / 60) * perMin;
+  else if (p) cost.usd += (ain * (p.ain ?? p.in) + tin * p.in + tout * p.out) / 1e6;
+}
+async function toYen(usd: number) {
+  await setting("_", "");
+  const fx = Number(settingsCache?.map["global.usd_jpy"]) || 155;
+  return Math.round(usd * fx * 100) / 100;
 }
 
 async function isAllowedUser(req: Request) {
@@ -219,6 +242,7 @@ async function newBook(body: any) {
   if (body.app) properties["Book App"] = { select: { name: String(body.app) } };
   if (body.author) properties["著者"] = { rich_text: rt(String(body.author)) };
   if (Number(body.year)) properties["出版年"] = { number: Number(body.year) };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(body.finishDay ?? ""))) properties["Finish Day"] = { date: { start: String(body.finishDay) } };
   if (body.withCover && /^https:\/\//.test(body.cover ?? "")) {
     properties["Cover"] = { files: [{ name: "cover.jpg", type: "external", external: { url: String(body.cover) } }] };
   }
@@ -315,7 +339,9 @@ async function transcribe(form: FormData) {
   if (!file) throw new Error("音声がありません");
   const fd = new FormData();
   fd.append("file", file, file.name || "audio.m4a");
-  fd.append("model", await setting("transcribe_model", "gpt-4o-transcribe"));
+  const tm = await setting("transcribe_model", "gpt-4o-transcribe");
+  const cost: Cost = { usd: 0 };
+  fd.append("model", tm);
   fd.append("language", "ja");
   fd.append("response_format", "json");
   if (book) fd.append("prompt", `書名: ${book}`);
@@ -326,11 +352,14 @@ async function transcribe(form: FormData) {
   });
   const d = await r.json();
   if (!r.ok) throw new Error(`文字起こし: ${d.error?.message ?? r.status}`);
+  const u = d.usage ?? {};
+  if (u.input_tokens != null) await addCost(cost, tm, u.input_token_details?.text_tokens ?? 0, u.output_tokens ?? 0, u.input_token_details?.audio_tokens ?? u.input_tokens);
+  else await addCost(cost, tm, 0, 0, 0, u.seconds ?? Number(form.get("seconds") ?? 0));
   const raw = String(d.text ?? "").trim();
-  if (!raw) return { raw, text: "" };
+  if (!raw) return { raw, text: "", usd: cost.usd, yen: await toYen(cost.usd) };
   let text = raw;
-  try { text = await tidy(kind, raw, book, q); } catch (e) { console.error("tidy", e); }
-  return { raw, text };
+  try { text = await tidy(kind, raw, book, q, cost); } catch (e) { console.error("tidy", e); }
+  return { raw, text, usd: cost.usd, yen: await toYen(cost.usd) };
 }
 
 const CLIP_PROMPT = (book: string) => `以下はオーディオブック${book ? `『${book}』` : ""}の一部を、スピーカーの音をマイクで拾って文字起こししたものです。
@@ -353,7 +382,7 @@ const ANSWER_PROMPT = (book: string, q: string) => `以下は、本${book ? `『
 - です・ます調にはせず、本人の口調に近い常体（〜だ、〜と思った）で書く
 - 整えた文章だけを出力する（前置きや見出しは付けない）`;
 
-async function claude(prompt: string, maxTokens = 2000) {
+async function claude(prompt: string, maxTokens = 2000, cost?: Cost) {
   const model = await setting("tidy_model", "claude-sonnet-5-5");
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
@@ -362,13 +391,14 @@ async function claude(prompt: string, maxTokens = 2000) {
   });
   const d = await r.json();
   if (!r.ok) throw new Error(`Claude: ${d.error?.message ?? r.status}`);
+  await addCost(cost, model, d.usage?.input_tokens ?? 0, d.usage?.output_tokens ?? 0);
   return (d.content ?? []).map((c: any) => c.text ?? "").join("").trim();
 }
 
-async function tidy(kind: string, text: string, book: string, q = "") {
+async function tidy(kind: string, text: string, book: string, q = "", cost?: Cost) {
   if (!text?.trim()) return "";
   const p = kind === "point" ? POINT_PROMPT(book) : kind === "answer" ? ANSWER_PROMPT(book, q) : CLIP_PROMPT(book);
-  return claude(`${p}\n\n---\n${text}`, 4000);
+  return claude(`${p}\n\n---\n${text}`, 4000, cost);
 }
 
 // ---------- 感想文（Thoughts の設問） ----------

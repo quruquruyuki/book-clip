@@ -179,7 +179,7 @@
   </div>
   </div>
 </main>
-<div class="bar"><button class="primary" id="saveBtn" disabled>Notionに保存</button><button class="primary hidden" id="tSaveBtn" disabled>感想をNotionに保存</button></div>
+<div class="bar"><div class="hint" id="costLine" style="text-align:center;font-size:12px;margin:0 auto 6px;max-width:608px"></div><button class="primary" id="saveBtn" disabled>Notionに保存</button><button class="primary hidden" id="tSaveBtn" disabled>感想をNotionに保存</button></div>
 </section>
 
 <dialog id="bookDlg">
@@ -197,6 +197,8 @@
             <input id="newTitle" placeholder="書名">
             <input id="newAuthor" placeholder="著者" style="margin-top:6px">
             <input id="newYear" placeholder="出版年（例 2024）" inputmode="numeric" style="margin-top:6px">
+            <label style="margin:8px 0 2px">読み終えた日（まだなら空のまま）</label>
+            <div style="display:flex;gap:6px"><input id="newFinish" type="date"><button id="newFinishToday" style="white-space:nowrap">今日</button></div>
           </div>
         </div>
         <label id="newCoverRow" style="display:flex;align-items:center;gap:8px;color:var(--fg);font-size:14px;margin-top:10px">
@@ -219,7 +221,7 @@
     <label>何秒音が止まったら区切るか</label>
     <select id="setGap"><option value="1.5">1.5秒</option><option value="2">2秒（標準）</option><option value="3">3秒</option><option value="5">5秒</option></select>
     <label>声とみなす音の大きさ</label>
-    <select id="setThr"><option value="-55">小さい音も拾う（離れた場所で再生）</option><option value="-50">標準</option><option value="-45">やや大きめ</option><option value="-35">大きい音だけ（周りがうるさい）</option></select>
+    <select id="setThr"><option value="-50">標準</option><option value="-58">小さい音も拾う</option><option value="-65">もっと小さい音も拾う（横に並べて再生）</option><option value="-72">とても小さい音も拾う</option></select>
     <p class="hint">メーターの黒い線より右に緑が伸びている間が「声あり」です。朗読の途中で区切られてしまうときは秒数を長く、クリップの間で区切られないときは短くしてください。</p>
     <p class="hint" id="whoami" style="margin-top:18px"></p>
     <button id="logout" style="width:100%">ログアウト</button>
@@ -243,11 +245,26 @@ const fmt = s => String(Math.floor(s/60)).padStart(2,"0")+":"+String(Math.floor(
 const LS = { get:(k,d)=>{ try { return JSON.parse(localStorage.getItem("bc_"+k)) ?? d; } catch { return d; } },
              set:(k,v)=>{ try { localStorage.setItem("bc_"+k, JSON.stringify(v)); } catch {} } };
 let book = LS.get("book", null), done = LS.get("done", []);
-const cfg = Object.assign({ gap:2, thr:-50 }, LS.get("cfg", {}));
+const cfg = Object.assign({ gap:2, thr:-65 }, LS.get("cfg", {}));
+// 選択肢にない古い値は、近い感度に合わせる（標準より鈍い設定はなくした）
+if (![-50, -58, -65, -72].includes(cfg.thr)) cfg.thr = cfg.thr > -50 ? -50 : cfg.thr > -62 ? -58 : -65;
 // クリップ: { id, n, status:'busy'|'ok'|'ng', sents:[{t,on}], raw, points, ptBusy, dur, err, edit }
 let clips = LS.get("clips", []).map(c => c.status === "busy" ? { ...c, status:"ng", err:"途中でアプリを閉じたため、文字起こしできませんでした" } : c);
 const audio = new Map(); // クリップID → 音声（この画面を開いている間だけ）
 let seq = LS.get("seq", clips.reduce((m,c)=>Math.max(m,c.n),0));
+// ----- AI利用料（音声入力の文字起こし＋整え）を日ごとに足していく -----
+const today = () => new Date().toLocaleDateString("sv-SE");
+let cost = LS.get("cost", { day: today(), yen: 0, n: 0 });
+function addYen(yen) {
+  if (typeof yen !== "number") return;
+  if (cost.day !== today()) cost = { day: today(), yen: 0, n: 0 };
+  cost.yen += yen; cost.n += 1; LS.set("cost", cost); renderCost();
+}
+function renderCost() {
+  if (cost.day !== today()) cost = { day: today(), yen: 0, n: 0 };
+  $("costLine").textContent = `今日の音声入力のAI利用料：約${cost.yen < 10 ? cost.yen.toFixed(1) : Math.round(cost.yen)}円（${cost.n}回）`;
+}
+const yenText = y => typeof y === "number" ? `約${y < 10 ? y.toFixed(1) : Math.round(y)}円` : "";
 const persist = () => LS.set("clips", clips.map(({ edit, ptBusy, ...c }) => c));
 
 // ===== 文に分ける =====
@@ -305,7 +322,7 @@ async function startListen() {
   $("meter").classList.remove("hidden"); $("cutBtn").classList.remove("hidden"); $("howto").classList.add("hidden");
   $("thrMark").style.left = levelPct(cfg.thr) + "%";
 }
-const levelPct = db => Math.max(0, Math.min(100, (db + 70) / 70 * 100));
+const levelPct = db => Math.max(0, Math.min(100, (db + 90) / 90 * 100));
 
 function newSegment() {
   const parts = [];
@@ -390,7 +407,8 @@ function runTranscribe(c) {
   (async () => {
     c.status = "busy"; c.err = ""; render();
     try {
-      const { raw, text } = await transcribe(audio.get(c.id), "clip");
+      const { raw, text, yen } = await transcribe(audio.get(c.id), "clip");
+      c.yen = (c.yen || 0) + (yen || 0); addYen(yen);
       if (!text) throw new Error("言葉を聞き取れませんでした");
       c.raw = raw; c.sents = splitSents(text); c.status = "ok";
     } catch (e) { c.status = "ng"; c.err = e.message; }
@@ -414,7 +432,8 @@ async function togglePoint(c) {
     if (Date.now() - t0 < 800) { render(); return toast("短すぎました"); }
     c.ptBusy = true; render();
     try {
-      const { text } = await transcribe(new Blob(parts, { type: rec.mimeType || mime }), "point");
+      const { text, yen } = await transcribe(new Blob(parts, { type: rec.mimeType || mime }), "point");
+      c.yen = (c.yen || 0) + (yen || 0); addYen(yen);
       if (text) c.points = c.points ? c.points.trim() + "\n" + text : text;
       else toast("聞き取れませんでした");
     } catch (e) { toast(e.message, 5000); }
@@ -429,7 +448,7 @@ async function togglePoint(c) {
 let player = null;
 function render() {
   $("clips").innerHTML = clips.map(c => {
-    const head = `<div class="chead"><b>クリップ ${c.n}</b><span>${c.dur ? fmt(c.dur) : ""}</span><span class="sp"></span>
+    const head = `<div class="chead"><b>クリップ ${c.n}</b><span>${c.dur ? fmt(c.dur) : ""}</span><span>${c.yen ? "・" + yenText(c.yen) : ""}</span><span class="sp"></span>
       ${audio.has(c.id) ? `<button data-a="play" data-id="${c.id}" aria-label="聞き直す">▶︎</button>` : ""}
       <button data-a="del" data-id="${c.id}" aria-label="削除">🗑</button></div>`;
     if (c.status === "busy") return `<div class="clip">${head}<div class="busy"><div class="spin"></div>文字起こし中…</div></div>`;
@@ -576,6 +595,7 @@ function pickNew(b) {
 $("newSearch").onclick = searchNew;
 $("newQ").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); searchNew(); } });
 $("newManual").onclick = () => pickNew(null);
+$("newFinishToday").onclick = () => { $("newFinish").value = new Date().toLocaleDateString("sv-SE"); };
 $("bookClose").onclick = () => $("bookDlg").close();
 $("bookQ").oninput = () => { clearTimeout(qTimer); qTimer = setTimeout(() => loadBooks($("bookQ").value), 400); };
 $("newBtn").onclick = async () => {
@@ -583,9 +603,9 @@ $("newBtn").onclick = async () => {
   $("newBtn").disabled = true;
   $("newBtn").textContent = "追加中…";
   try { const { book:b, summary } = await api({ action:"newBook", title, app:$("newApp").value,
-      author:$("newAuthor").value.trim(), year:$("newYear").value.trim(),
+      author:$("newAuthor").value.trim(), year:$("newYear").value.trim(), finishDay:$("newFinish").value,
       cover:picked?.cover || "", withCover:$("newWithCover").checked, description:picked?.description || "" });
-    selectBook(b); $("newTitle").value = ""; picked = null; $("bookDlg").close(); toast(summary ? "あらすじ付きでBook Listに追加しました" : "Book Listに追加しました"); }
+    selectBook(b); $("newTitle").value = ""; $("newFinish").value = ""; picked = null; $("bookDlg").close(); toast(summary ? "あらすじ付きでBook Listに追加しました" : "Book Listに追加しました"); }
   catch (e) { toast(e.message, 5000); }
   finally { $("newBtn").disabled = false; $("newBtn").textContent = "追加して選ぶ"; }
 };
@@ -632,7 +652,7 @@ function renderThoughts() {
   $("qList").innerHTML = T.qs.map((q, i) => {
     const recOn = ptRec?.id === "q" + q.id;
     return `<div class="qcard">
-      <div class="q">${esc(q.icon)} ${esc(q.q)}${q.text !== q.orig ? `<span class="dot">● 未保存</span>` : ""}</div>
+      <div class="q">${esc(q.icon)} ${esc(q.q)}<span class="dot ${q.text !== q.orig ? "" : "hidden"}" data-dot="${i}">● 未保存</span></div>
       <textarea data-q="${i}" placeholder="話すか、ここに書く">${esc(q.text)}</textarea>
       <div class="qtools">
         <button data-qa="mic" data-q="${i}" class="${recOn ? "on" : ""}">${recOn ? "■ 止める" : "🎤 話す"}</button>
@@ -651,9 +671,10 @@ function renderThoughts() {
 
 $("qList").addEventListener("input", e => {
   const i = e.target.dataset.q; if (i == null || !T) return;
-  const q = T.qs[+i]; const was = q.text !== q.orig; q.text = e.target.value; persistAns();
-  if (was !== (q.text !== q.orig)) { const pos = e.target.selectionStart; renderThoughts(); const t = document.querySelector(`#qList textarea[data-q="${i}"]`); t.focus(); t.setSelectionRange(pos, pos); }
-  else { const changed = T.qs.filter(x => x.text !== x.orig).length; $("tSaveBtn").disabled = !changed; $("tSaveBtn").textContent = changed ? `感想をNotionに保存（${changed}問）` : "感想をNotionに保存"; }
+  // 入力中は画面を描き直さない（描き直すと日本語の変換中の文字が二重になる）
+  const q = T.qs[+i]; q.text = e.target.value; persistAns();
+  document.querySelector(`[data-dot="${i}"]`)?.classList.toggle("hidden", q.text === q.orig);
+  const changed = T.qs.filter(x => x.text !== x.orig).length; $("tSaveBtn").disabled = !changed; $("tSaveBtn").textContent = changed ? `感想をNotionに保存（${changed}問）` : "感想をNotionに保存";
 });
 $("qList").addEventListener("click", async e => {
   const b = e.target.closest("[data-qa]"); if (!b || !T) return;
@@ -684,7 +705,8 @@ async function toggleAnswerMic(q) {
     if (Date.now() - t0 < 800) { renderThoughts(); return toast("短すぎました"); }
     q.busy = "文章に整えています…"; renderThoughts();
     try {
-      const { text } = await transcribe(new Blob(parts, { type: rec.mimeType || mime }), "answer", q.q);
+      const { text, yen } = await transcribe(new Blob(parts, { type: rec.mimeType || mime }), "answer", q.q);
+      addYen(yen);
       if (text) { q.text = q.text.trim() ? q.text.trim() + "\n" + text : text; persistAns(); }
       else toast("聞き取れませんでした");
     } catch (e) { toast(e.message, 5000); }
@@ -740,7 +762,7 @@ $("loginForm").onsubmit = async e => {
 };
 window.addEventListener("beforeunload", e => { if (S || clips.some(c => c.status === "busy")) { e.preventDefault(); e.returnValue = ""; } });
 
-applyCfg(); renderBook(); render(); renderDone();
+applyCfg(); renderBook(); render(); renderDone(); renderCost();
 token().then(t => show(t ? "home" : "login"));
 </script>
 </body>
