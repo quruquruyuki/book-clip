@@ -254,15 +254,20 @@ const audio = new Map(); // クリップID → 音声（この画面を開いて
 let seq = LS.get("seq", clips.reduce((m,c)=>Math.max(m,c.n),0));
 // ----- AI利用料（音声入力の文字起こし＋整え）を日ごとに足していく -----
 const today = () => new Date().toLocaleDateString("sv-SE");
-let cost = LS.get("cost", { day: today(), yen: 0, n: 0 });
-function addYen(yen) {
+// クリップ画面と感想文画面で分けて数える
+const costs = LS.get("costs", {});
+function costOf(where) {
+  if (!costs[where] || costs[where].day !== today()) costs[where] = { day: today(), yen: 0, n: 0 };
+  return costs[where];
+}
+function addYen(yen, where = "clip") {
   if (typeof yen !== "number") return;
-  if (cost.day !== today()) cost = { day: today(), yen: 0, n: 0 };
-  cost.yen += yen; cost.n += 1; LS.set("cost", cost); renderCost();
+  const c = costOf(where); c.yen += yen; c.n += 1; LS.set("costs", costs); renderCost();
 }
 function renderCost() {
-  if (cost.day !== today()) cost = { day: today(), yen: 0, n: 0 };
-  $("costLine").textContent = `今日の音声入力のAI利用料：約${cost.yen < 10 ? cost.yen.toFixed(1) : Math.round(cost.yen)}円（${cost.n}回）`;
+  const where = typeof tab === "string" ? tab : "clip";
+  const c = costOf(where);
+  $("costLine").textContent = `今日の${where === "clip" ? "クリップ画面" : "感想文画面"}のAI利用料：約${c.yen < 10 ? c.yen.toFixed(1) : Math.round(c.yen)}円（${c.n}回）`;
 }
 const yenText = y => typeof y === "number" ? `約${y < 10 ? y.toFixed(1) : Math.round(y)}円` : "";
 const persist = () => LS.set("clips", clips.map(({ edit, ptBusy, ...c }) => c));
@@ -617,7 +622,7 @@ function switchTab(t) {
   tab = t;
   document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
   $("tabClip").classList.toggle("hidden", t !== "clip"); $("tabThoughts").classList.toggle("hidden", t !== "thoughts");
-  $("saveBtn").classList.toggle("hidden", t !== "clip"); $("tSaveBtn").classList.toggle("hidden", t !== "thoughts");
+  $("saveBtn").classList.toggle("hidden", t !== "clip"); $("tSaveBtn").classList.toggle("hidden", t !== "thoughts"); renderCost();
   if (t === "thoughts" && (!T || T.bookId !== book?.id)) loadQuestions(); else renderThoughts();
 }
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
@@ -685,8 +690,8 @@ $("qList").addEventListener("click", async e => {
   if (q.busy) return;
   q.busy = a === "hint" ? "ヒントを考え中…" : "下書きを作成中…"; renderThoughts();
   try {
-    if (a === "hint") q.hints = (await api({ action:"hint", ...ctxBody(q), current:q.text })).hints;
-    else q.draft = (await api({ action:"draft", ...ctxBody(q) })).text;
+    if (a === "hint") { const d = await api({ action:"hint", ...ctxBody(q), current:q.text }); q.hints = d.hints; addYen(d.yen, "thoughts"); }
+    else { const d = await api({ action:"draft", ...ctxBody(q) }); q.draft = d.text; addYen(d.yen, "thoughts"); }
   } catch (err) { toast(err.message, 5000); }
   q.busy = ""; renderThoughts();
 });
@@ -706,7 +711,7 @@ async function toggleAnswerMic(q) {
     q.busy = "文章に整えています…"; renderThoughts();
     try {
       const { text, yen } = await transcribe(new Blob(parts, { type: rec.mimeType || mime }), "answer", q.q);
-      addYen(yen);
+      addYen(yen, "thoughts");
       if (text) { q.text = q.text.trim() ? q.text.trim() + "\n" + text : text; persistAns(); }
       else toast("聞き取れませんでした");
     } catch (e) { toast(e.message, 5000); }
@@ -736,6 +741,7 @@ $("kwBtn").onclick = async () => {
   $("kwBtn").disabled = true; $("kwBtn").textContent = "選んでいます…";
   try {
     const d = await api({ action:"keywords", pageId:book.id, book:book.title });
+    addYen(d.yen, "thoughts");
     $("kwList").innerHTML = d.keywords.map(k => `<span>${esc(k)}</span>`).join("");
     toast(d.keywords.length ? `${d.keywords.length}個をKeywordに入れました` : (d.note || "新しいキーワードはありませんでした"));
   } catch (e) { toast(e.message, 5000); }

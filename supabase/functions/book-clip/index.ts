@@ -426,6 +426,7 @@ async function keywords(body: any) {
   const section = ki >= 0 ? r.list.slice(ki + 1, end) : [];
   const existing = section.map((b: any) => plain(b[b.type]?.rich_text).trim()).filter(Boolean);
 
+  const cost: Cost = { usd: 0 };
   const text = await claude(`本人の読書メモから、この本『${body.book || ""}』を後で思い出すためのキーワードを選んでください。
 - 本人が大事だと感じたこと（Pointsの一節、💭の感想、Thoughtsの答え）を表す語を優先する
 - 3〜6個。1つ2〜12字程度の名詞・短い言葉。一般的すぎる語（「本」「人生」だけ等）は避ける
@@ -435,10 +436,10 @@ async function keywords(body: any) {
 --- Points ---
 ${r.points || "（なし）"}
 --- Thoughts ---
-${answers || "（なし）"}`, 400);
+${answers || "（なし）"}`, 400, cost);
   const kws = [...new Set(text.split("\n").map((s) => s.replace(/^\s*(?:[-・*•]|\d+[.)．])\s*/, "").trim()).filter((s) => s && s.length <= 30))]
     .filter((k) => !existing.includes(k)).slice(0, 6);
-  if (!kws.length) return { keywords: [], note: "新しいキーワードは見つかりませんでした" };
+  if (!kws.length) return { keywords: [], note: "新しいキーワードは見つかりませんでした", yen: await toYen(cost.usd) };
   const blocks = kws.map((k) => ({ object: "block", type: "bulleted_list_item", bulleted_list_item: { rich_text: rt(k) } }));
   if (ki < 0) {
     await notion(`blocks/${pageId}/children`, "PATCH", { children: [{ object: "block", type: "heading_1", heading_1: { rich_text: rt("Keyword") } }, ...blocks] });
@@ -447,7 +448,7 @@ ${answers || "（なし）"}`, 400);
     const kept = section.filter((b: any) => !isEmptyItem(b));
     await notion(`blocks/${pageId}/children`, "PATCH", { children: blocks, after: kept.length ? kept[kept.length - 1].id : r.list[ki].id });
   }
-  return { keywords: kws };
+  return { keywords: kws, yen: await toYen(cost.usd) };
 }
 
 async function readThoughts(pageId: string) {
@@ -499,6 +500,7 @@ ${(body.answers ?? []).filter((a: any) => a.text?.trim()).map((a: any) => `Q. ${
 
 // 答えを考えるきっかけになる問いかけを出す（答えそのものは書かない）
 async function hint(body: any) {
+  const cost: Cost = { usd: 0 };
   const text = await claude(`あなたは読書感想文を書く人のそばにいる、聞き上手な相棒です。
 本人が設問「${body.q}」に答えるのを手伝います。答えを代わりに書くのではなく、本人が自分の言葉で話し出せるきっかけを作ってください。
 - 本人のPointsや💭の感想の中から、この設問につながりそうなものを具体的に挙げて、問いかける
@@ -506,20 +508,21 @@ async function hint(body: any) {
 - 本人が書いていない感想や結論を決めつけない
 - 問いかけだけを出力する
 
-${ctx(body)}${body.current?.trim() ? `\n--- この設問への今の答え（途中） ---\n${body.current}` : ""}`, 800);
-  return { hints: text.split("\n").map((s) => s.replace(/^\s*[-・*•]\s*/, "").trim()).filter(Boolean).slice(0, 4) };
+${ctx(body)}${body.current?.trim() ? `\n--- この設問への今の答え（途中） ---\n${body.current}` : ""}`, 800, cost);
+  return { yen: await toYen(cost.usd), hints: text.split("\n").map((s) => s.replace(/^\s*[-・*•]\s*/, "").trim()).filter(Boolean).slice(0, 4) };
 }
 
 // どうしても浮かばないときの下書き（本人の Points と感想だけを材料にする）
 async function draft(body: any) {
+  const cost: Cost = { usd: 0 };
   const text = await claude(`本人の読書メモをもとに、感想文の設問「${body.q}」への答えの下書きを書いてください。
 - 材料は下の本人のPoints・💭の感想・ほかの答えだけ。そこにない感想や体験を作らない
 - 本人の口調に近い常体（〜だ、〜と思った）で、2〜4文
 - 材料が足りないときは、書けた範囲で短く書く
 - 下書きの文章だけを出力する
 
-${ctx(body)}`, 1000);
-  return { text };
+${ctx(body)}`, 1000, cost);
+  return { text, yen: await toYen(cost.usd) };
 }
 
 // 設問の囲みの中に答えを入れる（前の答えは置き換える）
